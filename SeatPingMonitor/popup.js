@@ -6,11 +6,13 @@ async function refresh(){
  document.getElementById('start').disabled=active
  document.getElementById('bms').disabled=active
  document.getElementById('District').hidden=!tabs.District
- document.getElementById('movieLabel').textContent=data.listing?.movie||'BookMyShow listings'
- document.getElementById('dayLabel').textContent=data.listing?data.listing.day+' / ':''
+ const target=tabs.bmsTarget
+ const scanMatches=!!target&&target.id===data.listing?.id
+ document.getElementById('movieLabel').textContent=(scanMatches?data.listing.movie:target?.label)||'BookMyShow listings'
+ document.getElementById('dayLabel').textContent=target?target.day+' / ':''
  const panel=document.getElementById('shows')
  panel.replaceChildren()
- if(active&&data.current){
+ if(active&&scanMatches&&data.current){
   const header=document.createElement('b')
   header.textContent='BMS / Last scan '+new Date(data.checked).toLocaleTimeString()
   panel.append(header)
@@ -38,7 +40,7 @@ for(const action of ['track','bms','start','stop'])document.getElementById(actio
  if(result!==true)document.getElementById('state').textContent=result
 }
 refresh()
-chrome.storage.onChanged.addListener(refresh)
+chrome.storage.onChanged.addListener((_,area)=>{if(area==='local'||area==='session')refresh()})
 
 document.getElementById('test').onclick=async()=>{
  const button=document.getElementById('test')

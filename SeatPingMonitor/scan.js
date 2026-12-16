@@ -50,7 +50,7 @@ function inspect(){
 }
 if(typeof document!=='undefined'&&typeof chrome!=='undefined'&&chrome.runtime?.id){
  chrome.runtime.onMessage.addListener((msg,_,reply)=>{
-  if(msg.scan){scan();reply(true);return}
+  if(msg.scan){scheduleScan(3000);reply(true);return}
   if(!msg.refresh)return
   const valid=msg.listingId?bmsListing(location.href)?.id===msg.listingId:validPath(location.pathname)
   reply(valid)
@@ -67,5 +67,22 @@ if(typeof document!=='undefined'&&typeof chrome!=='undefined'&&chrome.runtime?.i
   }catch(e){result={error:e.message}}
   chrome.runtime.sendMessage(result).catch(()=>{})
  }
- setTimeout(scan,10000)
+ let scanTimer
+ function scheduleScan(delay){
+  clearTimeout(scanTimer)
+  scanTimer=setTimeout(scan,delay)
+ }
+ scheduleScan(10000)
+ if(location.hostname==='in.bookmyshow.com'){
+  let observed=bmsListing(location.href)?.id
+  setInterval(()=>{
+   const next=bmsListing(location.href)?.id
+   if(next===observed)return
+   observed=next
+   clearTimeout(scanTimer)
+   if(!next)return
+   chrome.runtime.sendMessage({navigation:true}).catch(()=>{})
+   scheduleScan(5000)
+  },750)
+ }
 }else if(typeof module!=='undefined')module.exports={listings,changes}

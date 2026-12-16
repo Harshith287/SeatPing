@@ -20,7 +20,7 @@ async function stop(){
  await db.set({BMSStatus:'Stopped'})
 }
 async function run(msg,sender){
- if(msg.action==='upload'){const {current,checked,listing}=await db.get(['current','checked','listing']);if(!current)throw Error('No BookMyShow scan yet');return uploadSnapshot(current,checked,listing)}
+ if(msg.action==='upload'){const {current,checked,listing}=await db.get(['current','checked','listing']);const {bmsTarget}=await chrome.storage.session.get('bmsTarget');if(!current||(bmsTarget&&listing?.id!==bmsTarget.id))throw Error('Wait for the current listing to finish scanning');return uploadSnapshot(current,checked,listing)}
  if(msg.action==='test')return deliverAlert('BMS','Test',['Test notification'],true)
  if(msg.action==='stop')return stop()
  if(msg.action==='track'){
@@ -30,7 +30,7 @@ async function run(msg,sender){
   if(Date.now()>=Date.parse(listing.day+'T00:00:00+05:30')+86400000)throw Error('Choose a current or upcoming listing.')
   await stop()
   await chrome.storage.session.set({BMS:tab.id,bmsTarget:listing})
-  await db.set({BMSStatus:'Reading selected listing...'})
+  await db.set({BMSStatus:'Reading selected listing...',feedStatus:'Waiting for the selected listing scan'})
   await chrome.alarms.create('check',{periodInMinutes:5})
   await chrome.tabs.sendMessage(tab.id,{scan:true}).catch(()=>chrome.tabs.reload(tab.id))
   return
@@ -65,7 +65,18 @@ async function run(msg,sender){
    continue
   }
   if(sender.tab?.id!==id)continue
-  if(key==='BMS'?bmsListing(sender.url)?.id!==tabs.bmsTarget?.id:!sender.url?.startsWith(urls[key].split('?')[0]))continue
+  if(key==='BMS'){
+   const viewed=bmsListing(sender.url)
+   if(!viewed||Date.now()>=Date.parse(viewed.day+'T00:00:00+05:30')+86400000)continue
+   if(msg.listing&&msg.listing.id!==viewed.id)continue
+   if(viewed.id!==tabs.bmsTarget?.id){
+    await resetBmsRetry()
+    await chrome.storage.session.set({bmsTarget:viewed})
+    await db.set({BMSStatus:'Reading selected listing...',feedStatus:'Waiting for the selected listing scan'})
+    tabs.bmsTarget=viewed
+   }
+   if(msg.navigation)return
+  }else if(!sender.url?.startsWith(urls[key].split('?')[0]))continue
   if(msg.error){
    if(key!=='BMS'||msg.error!=='No readable shows. Check booking tab.')return status(msg.error)
    const {bmsRetryCount=0}=await chrome.storage.session.get('bmsRetryCount')
