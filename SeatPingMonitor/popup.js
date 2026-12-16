@@ -1,5 +1,8 @@
 async function refresh(){
  const data=await chrome.storage.local.get(null)
+ const mode=data.watchMode||'normal'
+ document.getElementById('watchMode').value=mode
+ document.getElementById('cadence').textContent=mode==='fast'?'BookMyShow every minute':'Checks every 5 minutes'
  const tabs=await chrome.storage.session.get(null),active=!!(tabs.BMS||tabs.followBms)
  for(const key of ['BMS','District'])document.getElementById(key).textContent=key+' - '+(data[key+'Status']||'No checks yet')
  document.getElementById('state').textContent=tabs.followBms?'Following active BookMyShow listings':active?'Monitoring enabled':'Stopped'
@@ -130,5 +133,11 @@ document.getElementById('fullScan').onclick=async event=>{
  const response=await chrome.runtime.sendMessage({action:'fullScan'}).catch(error=>error.message)
  result.textContent=response===true?'Full-page scan finished.':String(response)
  delete button.dataset.running
+ await refresh()
+}
+
+document.getElementById('watchMode').onchange=async event=>{
+ const result=await chrome.runtime.sendMessage({action:'mode',mode:event.target.value}).catch(error=>error.message)
+ document.getElementById('modeResult').textContent=result===true?'':String(result)
  await refresh()
 }

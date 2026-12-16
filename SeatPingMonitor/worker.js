@@ -8,6 +8,13 @@ const urls={
 }
 const db=chrome.storage.local
 const retryAlarm='bms-retry'
+const fastAlarm='bms-fast-watch'
+async function scheduleChecks(){
+ const {watchMode}=await db.get('watchMode')
+ await chrome.alarms.create('check',{periodInMinutes:5})
+ await chrome.alarms.clear(fastAlarm)
+ if(watchMode==='fast')await chrome.alarms.create(fastAlarm,{periodInMinutes:1})
+}
 const retryDelays=[30000,60000]
 async function resetBmsRetry(){
  await chrome.alarms.clear(retryAlarm)
@@ -15,6 +22,7 @@ async function resetBmsRetry(){
 }
 async function stop(){
  await chrome.alarms.clear('check')
+ await chrome.alarms.clear(fastAlarm)
  await resetBmsRetry()
  await chrome.storage.session.clear()
  await db.set({BMSStatus:'Stopped'})
@@ -25,6 +33,7 @@ async function followTab(tab,{force=false}={}){
  const {BMS,bmsTarget}=await chrome.storage.session.get(['BMS','bmsTarget'])
  if(!force&&BMS===tab.id&&bmsTarget?.id===listing.id)return
  await resetBmsRetry()
+ await chrome.storage.session.remove(['fastSweep','fastRetryAfter'])
  await chrome.storage.session.set({BMS:tab.id,bmsTarget:listing})
  await db.set({BMSStatus:'Reading active listing...',feedStatus:'Waiting for the active listing scan'})
  let result
@@ -43,6 +52,14 @@ async function followActiveTab(tabId,force=false){
  if(tab?.active)await followTab(tab,{force})
 }
 async function run(msg,sender){
+ if(msg.action==='mode'){
+  if(!['normal','fast'].includes(msg.mode))throw Error('Invalid watch mode')
+  await db.set({watchMode:msg.mode})
+  await chrome.storage.session.remove(['fastSweep','fastRetryAfter'])
+  const {BMS,followBms,District}=await chrome.storage.session.get(['BMS','followBms','District'])
+  if(BMS||followBms||District)await scheduleChecks()
+  return
+ }
  if(msg.action==='upload'){const {current,checked,listing}=await db.get(['current','checked','listing']);const {bmsTarget}=await chrome.storage.session.get('bmsTarget');if(!current||(bmsTarget&&listing?.id!==bmsTarget.id))throw Error('Wait for the current listing to finish scanning');return uploadSnapshot(current,checked,listing)}
  if(msg.action==='fullScan'){
   const {BMS}=await chrome.storage.session.get('BMS')
@@ -68,7 +85,7 @@ async function run(msg,sender){
   await stop()
   await chrome.storage.session.set({followBms:true})
   await db.set({BMSStatus:'Open a Hyderabad BookMyShow showtimes page to start scanning'})
-  await chrome.alarms.create('check',{periodInMinutes:5})
+  await scheduleChecks()
   const [tab]=await chrome.tabs.query({active:true,currentWindow:true})
   await followTab(tab,{force:true})
   return
@@ -82,7 +99,7 @@ async function run(msg,sender){
    await chrome.storage.session.set({[key]:tab.id,...(key==='BMS'?{bmsTarget:bmsListing(url)}:{})})
    await db.set({[key+'Status']:'Waiting for listing'})
   }
-  await chrome.alarms.create('check',{periodInMinutes:5})
+  await scheduleChecks()
   return
  }
  const tabs=await chrome.storage.session.get(null)
@@ -90,7 +107,14 @@ async function run(msg,sender){
   const id=tabs[key]
   if(id===undefined)continue
   const status=s=>db.set({[key+'Status']:new Date().toLocaleTimeString()+' - '+s})
-  if(msg.action==='poll'||msg.action==='retry'){
+  if(['poll','retry','fast'].includes(msg.action)){
+   const {watchMode}=await db.get('watchMode')
+   if(msg.action==='fast'){
+    if(key!=='BMS'||watchMode!=='fast')continue
+    if(Date.now()<(tabs.fastRetryAfter||0))continue
+    await chrome.storage.session.set({fastSweep:id})
+   }
+   if(msg.action==='poll'&&key==='BMS'&&watchMode==='fast')continue
    if(msg.action==='retry'&&key!=='BMS')continue
    if(msg.action==='poll'&&key==='BMS'){
     if((await chrome.alarms.get(retryAlarm)))continue
@@ -118,8 +142,20 @@ async function run(msg,sender){
     tabs.bmsTarget=viewed
    }
    if(msg.navigation)return
+   if(tabs.fastSweep===id){
+    await chrome.storage.session.remove('fastSweep')
+    if(!msg.error){
+     try{msg=await chrome.tabs.sendMessage(id,{fullScan:true},{frameId:0})||{error:'Full scan did not respond'}}
+     catch{msg={error:'Full scan did not respond'}}
+     if(!msg.error&&msg.listing?.id!==viewed.id)msg={error:'Listing changed during full scan'}
+    }
+   }
   }else if(!sender.url?.startsWith(urls[key].split('?')[0]))continue
   if(msg.error){
+   if(key==='BMS'&&(await db.get('watchMode')).watchMode==='fast'){
+    await chrome.storage.session.set({fastRetryAfter:Date.now()+300000})
+    return status(msg.error+' Fast Watch will retry in 5 minutes.')
+   }
    if(key!=='BMS'||msg.error!=='No readable shows. Check booking tab.')return status(msg.error)
    const {bmsRetryCount=0}=await chrome.storage.session.get('bmsRetryCount')
    if(await chrome.alarms.get(retryAlarm))return
@@ -164,7 +200,7 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
  return true
 })
 chrome.alarms.onAlarm.addListener(alarm=>{
- if(alarm.name!=='check'&&alarm.name!==retryAlarm)return
+ if(!['check',retryAlarm,fastAlarm].includes(alarm.name))return
  enqueue(async()=>{
   const {bmsTarget}=await chrome.storage.session.get('bmsTarget')
   if(bmsTarget&&Date.now()>=Date.parse(bmsTarget.day+'T00:00:00+05:30')+86400000){
@@ -174,7 +210,7 @@ chrome.alarms.onAlarm.addListener(alarm=>{
    await chrome.storage.session.remove(['BMS','bmsTarget'])
    await db.set({BMSStatus:'Listing ended. Open another BookMyShow showtimes page.'})
   }
-  await run({action:alarm.name===retryAlarm?'retry':'poll'})
+  await run({action:alarm.name===retryAlarm?'retry':alarm.name===fastAlarm?'fast':'poll'})
  }).catch(console.error)
 })
 
