@@ -90,6 +90,9 @@ async function preferences(){
  for(const entry of data.history||[]){
   const item=document.createElement('details'),summary=document.createElement('summary'),body=document.createElement('p')
   summary.textContent=new Date(entry.time).toLocaleString()+' - '+entry.provider+' '+entry.kind+' - '+entry.delivery
+  if(Number.isSafeInteger(entry.scanToNotificationMs)&&entry.scanToNotificationMs>=0){
+   summary.textContent+=' · Scan to notification created: '+entry.scanToNotificationMs+' ms'
+  }
   body.textContent=entry.shows.join('\n')+(entry.error?' - '+entry.error:'')
   body.style.whiteSpace='pre-line'
   item.append(summary,body);history.append(item)
