@@ -19,6 +19,21 @@ const digest = value => createHash('sha256').update(value).digest()
 const states = new Set(['Available', 'Filling fast', 'Grey', 'Unavailable', 'Unknown'])
 
 export function bookMyShowRoute({ key = process.env.BMS_FEED_KEY, file = process.env.BMS_DB_PATH || '.private/bms.sqlite' } = {}) {
+ const subscribers = new Set()
+ function subscribe(res) {
+  res.writeHead(200, {
+   'Content-Type':'text/event-stream',
+   'Cache-Control':'no-store, no-transform',
+   'X-Accel-Buffering':'no'
+  })
+  res.write('retry: 3000\n\n')
+  subscribers.add(res)
+  const heartbeat = setInterval(() => res.write(': keepalive\n\n'), 20000)
+  res.once('close', () => {
+   clearInterval(heartbeat)
+   subscribers.delete(res)
+  })
+ }
  let db
  function database() {
   if (!db) {
@@ -34,6 +49,10 @@ export function bookMyShowRoute({ key = process.env.BMS_FEED_KEY, file = process
  }
  return function handle(req, res) {
   const [pathname,query]=(req.url||'').split('?')
+  if (pathname === path + '/events' && req.method === 'GET') {
+   subscribe(res)
+   return true
+  }
   if (pathname !== path) return false
   const send = (status, data) => {
    res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
@@ -87,6 +106,9 @@ export function bookMyShowRoute({ key = process.env.BMS_FEED_KEY, file = process
    const result = database().prepare(`INSERT INTO bms_listings VALUES (?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET checked=excluded.checked,data=excluded.data WHERE excluded.checked > bms_listings.checked`)
     .run(metadata.id, checked, JSON.stringify(data))
+   if (result.changes === 1) {
+    for (const client of subscribers) client.write('data: saved\n\n')
+   }
    send(200, { saved: result.changes === 1 })
   }
   processRequest().catch(() => {

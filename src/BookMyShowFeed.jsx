@@ -4,20 +4,30 @@ export default function BookMyShowFeed(){
  const [feed, setFeed] = useState({})
  const [selected,select] = useState('')
  useEffect(() => {
-  const controller = new AbortController()
+  let controller
   async function refresh(){
+   controller?.abort()
+   controller = new AbortController()
+   const {signal} = controller
    try {
-    const response = await fetch('/api/bookmyshow'+(selected?'?listing='+encodeURIComponent(selected):''), {signal:controller.signal})
+    const response = await fetch('/api/bookmyshow'+(selected?'?listing='+encodeURIComponent(selected):''), {signal})
     if (!response.ok) throw Error('Feed unavailable')
     const data=await response.json()
-    if(!controller.signal.aborted)setFeed({...data, selected, checkedNow:Date.now()})
+    if(!signal.aborted)setFeed({...data, selected, checkedNow:Date.now()})
    } catch {
-    if (!controller.signal.aborted) setFeed(previous => ({...previous, error:true}))
+    if (!signal.aborted) setFeed(previous => ({...previous, error:true}))
    }
   }
   refresh()
+  // Re-read on every connection to catch saves missed while disconnected.
+  const events = window.EventSource && new EventSource('/api/bookmyshow/events')
+  if (events) {
+   events.onopen = refresh
+   events.onmessage = refresh
+  }
+  // Also age stale snapshots and cover browsers or proxies without SSE.
   const timer = setInterval(refresh, 30000)
-  return () => {clearInterval(timer); controller.abort()}
+  return () => {events?.close(); clearInterval(timer); controller.abort()}
  }, [selected])
  const {error,checkedNow,listings=[]}=feed
  const snapshot=feed.selected===selected?feed.snapshot:null
