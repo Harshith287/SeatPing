@@ -26,33 +26,46 @@ function validPath(path){
  return /(?:\/et00526289(?:\/20261217)?|-MV176735)\/?$/.test(path)
 }
 function inspect(){
- if(!validPath(location.pathname))throw Error('Return to the Dec 17 listing')
+ const isBms=location.hostname==='in.bookmyshow.com'
+ const listing=isBms?bmsListing(location.href):null
+ if(isBms&&!listing)throw Error('Open a Hyderabad BookMyShow listing with a date selected')
+ if(!isBms&&!validPath(location.pathname))throw Error('Return to the Dec 17 listing')
  const text=document.body.innerText
- if(!/avengers\s*:?\s*doomsday/i.test(document.title+' '+text.slice(0,1500))||!/hyderabad/i.test(document.title+' '+text))throw Error('Check movie and city')
- const selected=[...document.querySelectorAll('[aria-selected=true],[aria-current=date],[class*=selected i],[class*=active i]')]
- const date=selected.some(el=>{
-  const label=[el.innerText,el.getAttribute('aria-label'),el.getAttribute('data-date')].join(' ')
-  return el.getClientRects().length&&label.length<100&&/2026-12-17|\b17\s*(?:dec|thu)|(?:dec|thu)\w*\s*17\b/i.test(label)
- })
- if(!date&&!location.pathname.replace(/\/$/,'').endsWith('/et00526289/20261217'))throw Error('Cannot verify selected Dec 17. Check date in tab.')
+ if(isBms){
+  const movie=(document.querySelector('main a[href*="/movies/hyderabad/"]')?.innerText||
+   document.title.split(/\s+Movie Showtimes/i)[0]).trim()
+  if(!movie||movie.length>180)throw Error('Could not identify the movie')
+  listing.movie=movie
+ }else{
+  if(!/avengers\s*:?\s*doomsday/i.test(document.title+' '+text.slice(0,1500))||!/hyderabad/i.test(document.title+' '+text))throw Error('Check movie and city')
+  const selected=[...document.querySelectorAll('[aria-selected=true],[aria-current=date],[class*=selected i],[class*=active i]')]
+  if(!selected.some(el=>{
+   const label=[el.innerText,el.getAttribute('aria-label'),el.getAttribute('data-date')].join(' ')
+   return el.getClientRects().length&&label.length<100&&/2026-12-17|\b17\s*(?:dec|thu)|(?:dec|thu)\w*\s*17\b/i.test(label)
+  }))throw Error('Cannot verify selected Dec 17. Check date in tab.')
+ }
  const shows=listings(text)
  if(!shows.length)throw Error('No readable shows. Check booking tab.')
- return shows
+ return {shows,listing}
 }
 if(typeof document!=='undefined'&&typeof chrome!=='undefined'&&chrome.runtime?.id){
  chrome.runtime.onMessage.addListener((msg,_,reply)=>{
+  if(msg.scan){scan();reply(true);return}
   if(!msg.refresh)return
-  reply(validPath(location.pathname))
-  if(validPath(location.pathname))location.reload()
+  const valid=msg.listingId?bmsListing(location.href)?.id===msg.listingId:validPath(location.pathname)
+  reply(valid)
+  if(valid)location.reload()
  })
- setTimeout(()=>{
+ function scan(){
   let result
-  try{result={shows:inspect()};if(location.hostname==="in.bookmyshow.com"&&typeof availability==="function"){result.diagnostics={};result.states=availability(result.shows,result.diagnostics)}}catch(e){result={error:e.message}}
-  chrome.runtime.sendMessage(result)
- },10000)
+  try{
+   result=inspect()
+   if(result.listing){
+    result.diagnostics={}
+    result.states=availability(result.shows,result.diagnostics)
+   }
+  }catch(e){result={error:e.message}}
+  chrome.runtime.sendMessage(result).catch(()=>{})
+ }
+ setTimeout(scan,10000)
 }else if(typeof module!=='undefined')module.exports={listings,changes}
-
-
-
-
-

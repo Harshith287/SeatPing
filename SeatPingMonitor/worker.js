@@ -1,4 +1,4 @@
-importScripts('scan.js')
+importScripts('listing.js','scan.js')
 importScripts('availability.js')
 importScripts('alerts.js')
 importScripts('feed.js')
@@ -20,16 +20,28 @@ async function stop(){
  await db.set({BMSStatus:'Stopped'})
 }
 async function run(msg,sender){
- if(msg.action==='upload'){const {current,checked}=await db.get(['current','checked']);if(!current)throw Error('No BookMyShow scan yet');return uploadSnapshot(current,checked)}
+ if(msg.action==='upload'){const {current,checked,listing}=await db.get(['current','checked','listing']);if(!current)throw Error('No BookMyShow scan yet');return uploadSnapshot(current,checked,listing)}
  if(msg.action==='test')return deliverAlert('BMS','Test',['Test notification'],true)
  if(msg.action==='stop')return stop()
+ if(msg.action==='track'){
+  const [tab]=await chrome.tabs.query({active:true,currentWindow:true})
+  const listing=bmsListing(tab?.url)
+  if(!listing)throw Error('Open a Hyderabad BookMyShow showtimes tab and select a date first.')
+  if(Date.now()>=Date.parse(listing.day+'T00:00:00+05:30')+86400000)throw Error('Choose a current or upcoming listing.')
+  await stop()
+  await chrome.storage.session.set({BMS:tab.id,bmsTarget:listing})
+  await db.set({BMSStatus:'Reading selected listing...'})
+  await chrome.alarms.create('check',{periodInMinutes:5})
+  await chrome.tabs.sendMessage(tab.id,{scan:true}).catch(()=>chrome.tabs.reload(tab.id))
+  return
+ }
  if(msg.action==='start'){
   await stop()
   await db.set({alertError:null})
   for(const [key,url] of Object.entries(urls)){
    if(msg.onlyBMS&&key!=='BMS')continue
    const tab=await chrome.tabs.create({url,active:false})
-   await chrome.storage.session.set({[key]:tab.id})
+   await chrome.storage.session.set({[key]:tab.id,...(key==='BMS'?{bmsTarget:bmsListing(url)}:{})})
    await db.set({[key+'Status']:'Waiting for listing'})
   }
   await chrome.alarms.create('check',{periodInMinutes:5})
@@ -47,12 +59,13 @@ async function run(msg,sender){
     await resetBmsRetry()
    }
    await status(msg.action==='retry'?'Retrying BookMyShow...':'Refreshing listing...')
-   await chrome.tabs.sendMessage(id,{refresh:key},{frameId:0})
-    .then(ok=>ok||status('Return to the Dec 17 listing'))
+   await chrome.tabs.sendMessage(id,{refresh:key,listingId:key==='BMS'?tabs.bmsTarget?.id:null},{frameId:0})
+    .then(ok=>ok||status('Return to the tracked listing'))
     .catch(()=>status('Tab unavailable. Stop and restart.'))
    continue
   }
-  if(sender.tab?.id!==id||!sender.url?.startsWith(urls[key].split('?')[0]))continue
+  if(sender.tab?.id!==id)continue
+  if(key==='BMS'?bmsListing(sender.url)?.id!==tabs.bmsTarget?.id:!sender.url?.startsWith(urls[key].split('?')[0]))continue
   if(msg.error){
    if(key!=='BMS'||msg.error!=='No readable shows. Check booking tab.')return status(msg.error)
    const {bmsRetryCount=0}=await chrome.storage.session.get('bmsRetryCount')
@@ -63,18 +76,21 @@ async function run(msg,sender){
    await chrome.alarms.create(retryAlarm,{when:Date.now()+delay})
    return status('BookMyShow did not return showtimes. Retry in '+delay/1000+'s.')
   }
-  const old=(await db.get(key))[key]
+  const scope=key==='BMS'?'BMS|'+tabs.bmsTarget.id:key
+  const old=(await db.get(scope))[scope]
   const added=changes(old,msg.shows)
   if(key==='BMS'&&msg.states){
    await resetBmsRetry()
-   const {known,opened}=transition((await db.get('known')).known||{},msg.states)
+   if(msg.listing?.id!==tabs.bmsTarget.id)return status('Listing changed. Select Track this listing again.')
+   const stateKey='known|'+msg.listing.id
+   const {known,opened}=transition((await db.get(stateKey))[stateKey]||{},msg.states)
    const checked=Date.now()
-   await db.set({known,diagnostics:msg.diagnostics||{},current:msg.states,checked})
-   await uploadSnapshot(msg.states,checked)
-   if(opened.length)await deliverAlert(key,'Availability returned',opened)
+   await db.set({[stateKey]:known,listing:msg.listing,diagnostics:msg.diagnostics||{},current:msg.states,checked})
+   await uploadSnapshot(msg.states,checked,msg.listing)
+   if(opened.length)await deliverAlert(key,'Availability returned',opened,false,msg.listing)
   }
-  if(added.length)await deliverAlert(key,'New shows',added)
-  await db.set({[key]:[...new Set([...(old||[]),...msg.shows])]})
+  if(added.length)await deliverAlert(key,'New shows',added,false,msg.listing)
+  await db.set({[scope]:[...new Set([...(old||[]),...msg.shows])]})
   await status(msg.shows.length+' shows, '+(old?added.length+' new':'baseline saved'))
  }
 }
@@ -90,7 +106,8 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
 chrome.alarms.onAlarm.addListener(alarm=>{
  if(alarm.name!=='check'&&alarm.name!==retryAlarm)return
  enqueue(async()=>{
-  if(Date.now()>Date.parse('2026-12-18T00:00:00+05:30'))return stop()
+  const {bmsTarget}=await chrome.storage.session.get('bmsTarget')
+  if(bmsTarget&&Date.now()>=Date.parse(bmsTarget.day+'T00:00:00+05:30')+86400000)return stop()
   await run({action:alarm.name===retryAlarm?'retry':'poll'})
  }).catch(console.error)
 })

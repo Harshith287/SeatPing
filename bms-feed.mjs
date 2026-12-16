@@ -4,6 +4,17 @@ import { dirname } from 'node:path'
 import { timingSafeEqual, createHash } from 'node:crypto'
 
 const path = '/api/bookmyshow'
+const legacy = { id:'et00526289/2026-12-17', movie:'Avengers: Doomsday', day:'2026-12-17' }
+const listingId = /^et\d+\/(\d{4}-\d\d-\d\d)$/
+function listingMetadata(listing) {
+ if (listing === undefined) return legacy
+ if (typeof listing?.id !== 'string' || listing.id.length > 45 || typeof listing.movie !== 'string' ||
+     !listing.movie.trim() || listing.movie.length > 180) return null
+ const match = listingId.exec(listing.id)
+ if (!match || match[1] !== listing.day || !Number.isFinite(Date.parse(listing.day)) ||
+     new Date(listing.day).toISOString().slice(0,10) !== listing.day) return null
+ return { id:listing.id, movie:listing.movie.trim(), day:listing.day }
+}
 const digest = value => createHash('sha256').update(value).digest()
 const states = new Set(['Available', 'Filling fast', 'Grey', 'Unavailable', 'Unknown'])
 
@@ -13,20 +24,31 @@ export function bookMyShowRoute({ key = process.env.BMS_FEED_KEY, file = process
   if (!db) {
    mkdirSync(dirname(file), { recursive: true })
    db = new DatabaseSync(file)
-   db.exec('PRAGMA busy_timeout=3000; CREATE TABLE IF NOT EXISTS snapshot (id INTEGER PRIMARY KEY CHECK (id=1), checked INTEGER, data TEXT)')
+   db.exec(`PRAGMA busy_timeout=3000;
+    CREATE TABLE IF NOT EXISTS snapshot (id INTEGER PRIMARY KEY CHECK (id=1), checked INTEGER, data TEXT);
+    CREATE TABLE IF NOT EXISTS bms_listings (id TEXT PRIMARY KEY, checked INTEGER NOT NULL, data TEXT NOT NULL);`)
+   db.prepare(`INSERT OR IGNORE INTO bms_listings
+    SELECT ?, checked, json_set(data, '$.id', ?) FROM snapshot WHERE id=1`).run(legacy.id,legacy.id)
   }
   return db
  }
  return function handle(req, res) {
-  if (req.url !== path) return false
+  const [pathname,query]=(req.url||'').split('?')
+  if (pathname !== path) return false
   const send = (status, data) => {
    res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
    res.end(JSON.stringify(data))
   }
   async function processRequest() {
    if (req.method === 'GET') {
-    const row = database().prepare('SELECT data FROM snapshot WHERE id=1').get()
-    return send(200, { snapshot: row ? JSON.parse(row.data) : null })
+    const selected=new URLSearchParams(query).get('listing')
+    if (selected && !listingId.test(selected)) return send(400,{error:'Invalid listing id'})
+    const store=database()
+    const list=store.prepare(`SELECT id, json_extract(data,'$.movie') AS movie,
+     json_extract(data,'$.day') AS day, checked FROM bms_listings ORDER BY checked DESC LIMIT 200`).all()
+    const id=selected||list[0]?.id
+    const row=id&&store.prepare('SELECT data FROM bms_listings WHERE id=?').get(id)
+    return send(200, { snapshot: row ? JSON.parse(row.data) : null, listings:list })
    }
    if (req.method !== 'POST') return send(405, { error: 'Method unavailable' })
    if (!key || !timingSafeEqual(digest(req.headers.authorization || ''), digest('Bearer ' + key))) {
@@ -41,7 +63,9 @@ export function bookMyShowRoute({ key = process.env.BMS_FEED_KEY, file = process
    }
    let input
    try { input = JSON.parse(body) } catch { return send(400, { error: 'Invalid JSON' }) }
-   const { checked, shows } = input || {}
+   const { checked, shows, listing } = input || {}
+   const metadata=listingMetadata(listing)
+   if (!metadata) return send(400, {error:'Invalid listing metadata'})
    if (!Number.isSafeInteger(checked) || Math.abs(Date.now() - checked) > 600000 ||
        !Array.isArray(shows) || !shows.length || shows.length > 1000) {
     return send(400, { error: 'Invalid snapshot' })
@@ -59,11 +83,10 @@ export function bookMyShowRoute({ key = process.env.BMS_FEED_KEY, file = process
     ids.add(id)
     listings.push({ cinema, time: show.time, status: show.status, seats: null })
    }
-   const data = { source: 'BookMyShow', city: 'Hyderabad', movie: 'Avengers: Doomsday',
-    day: '2026-12-17', format: 'English 3D', checked, shows: listings }
-   const result = database().prepare(`INSERT INTO snapshot VALUES (1, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET checked=excluded.checked,data=excluded.data WHERE excluded.checked > snapshot.checked`)
-    .run(checked, JSON.stringify(data))
+   const data = { ...metadata, source:'BookMyShow', city:'Hyderabad', checked, shows:listings }
+   const result = database().prepare(`INSERT INTO bms_listings VALUES (?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET checked=excluded.checked,data=excluded.data WHERE excluded.checked > bms_listings.checked`)
+    .run(metadata.id, checked, JSON.stringify(data))
    send(200, { saved: result.changes === 1 })
   }
   processRequest().catch(() => {

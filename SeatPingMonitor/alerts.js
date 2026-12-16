@@ -1,5 +1,5 @@
 const cinemaOf=show=>show.split(' | ')[0]
-async function deliverAlert(provider,kind,shows,test=false){
+async function deliverAlert(provider,kind,shows,test=false,listing=null){
  const config=await db.get(['selectedCinemas','history'])
  const selected=config.selectedCinemas
  const eligible=test?shows:shows.filter(s=>!Array.isArray(selected)||selected.includes(provider+'|'+cinemaOf(s)))
@@ -9,7 +9,7 @@ async function deliverAlert(provider,kind,shows,test=false){
  try{
   const permission=await chrome.notifications.getPermissionLevel()
   if(permission!=='granted')throw Error('Chrome notifications are disabled')
-  await chrome.notifications.create({type:'basic',iconUrl:'icon.png',title,message:test?'Test only. No booking availability has changed.':'Avengers: Doomsday | Dec 17\n'+eligible.slice(0,3).join('\n')})
+  await chrome.notifications.create({type:'basic',iconUrl:'icon.png',title,message:test?'Test only. No booking availability has changed.':(listing?listing.movie+' | '+listing.day:'Avengers: Doomsday | Dec 17')+'\n'+eligible.slice(0,3).join('\n')})
   await db.set({alertError:null})
  }catch(e){record.delivery='Failed';record.error=e.message;await db.set({alertError:e.message})}
  await db.set({history:[record,...(config.history||[])].slice(0,100)})

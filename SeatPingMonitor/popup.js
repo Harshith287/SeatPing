@@ -6,6 +6,8 @@ async function refresh(){
  document.getElementById('start').disabled=active
  document.getElementById('bms').disabled=active
  document.getElementById('District').hidden=!tabs.District
+ document.getElementById('movieLabel').textContent=data.listing?.movie||'BookMyShow listings'
+ document.getElementById('dayLabel').textContent=data.listing?data.listing.day+' / ':''
  const panel=document.getElementById('shows')
  panel.replaceChildren()
  if(active&&data.current){
@@ -30,7 +32,7 @@ async function refresh(){
  }
  document.getElementById('stop').disabled=!active
 }
-for(const action of ['bms','start','stop'])document.getElementById(action).onclick=async()=>{
+for(const action of ['track','bms','start','stop'])document.getElementById(action).onclick=async()=>{
  const result=await chrome.runtime.sendMessage(action==='bms'?{action:'start',onlyBMS:true}:{action})
  await refresh()
  if(result!==true)document.getElementById('state').textContent=result
@@ -54,7 +56,10 @@ async function preferences(){
  const all=!Array.isArray(selected)
  document.getElementById('allCinemas').checked=all
  const options=new Set(Array.isArray(selected)?selected:[])
- for(const provider of ['BMS','District'])for(const show of data[provider]||[])options.add(provider+'|'+show.split(' | ')[0])
+ for(const key of Object.keys(data).filter(key=>key==='District'||key==='BMS'||key.startsWith('BMS|'))){
+  const provider=key.split('|')[0]
+  for(const show of data[key]||[])options.add(provider+'|'+show.split(' | ')[0])
+ }
  const list=document.getElementById('cinemas')
  list.replaceChildren()
  for(const value of [...options].sort()){

@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
   "name": "SeatPing - Hyderabad",
-  "version": "1.4",
-  "description": "Watch Avengers Doomsday listings on two open Hyderabad booking tabs.",
+  "version": "1.5",
+  "description": "Track BookMyShow listings in Hyderabad and share availability with SeatPing.",
   "permissions": [
     "storage",
     "alarms",
-    "notifications"
+    "notifications",
+    "activeTab"
   ],
   "background": {
     "service_worker": "worker.js"
@@ -17,10 +18,11 @@
   "content_scripts": [
     {
       "matches": [
-        "https://in.bookmyshow.com/movies/hyderabad/avengers-doomsday-3d-hyderabad/buytickets/et00526289*",
+        "https://in.bookmyshow.com/movies/hyderabad/*/buytickets/*",
         "https://www.district.in/movies/avengers-doomsday-movie-tickets-in-hyderabad-MV176735*"
       ],
       "js": [
+        "listing.js",
         "availability.js",
         "scan.js"
       ]

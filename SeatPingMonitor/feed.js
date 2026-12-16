@@ -1,4 +1,4 @@
-async function uploadSnapshot(states, checked){
+async function uploadSnapshot(states, checked, listing){
  const {feedUrl, feedKey} = await db.get(['feedUrl','feedKey'])
  if (!feedUrl || !feedKey) {
   await db.set({feedStatus:'Save the server address and collector key first'})
@@ -16,12 +16,14 @@ async function uploadSnapshot(states, checked){
   const response = await fetch(endpoint, {
    method:'POST', redirect:'error', signal:AbortSignal.timeout(10000),
    headers:{'Content-Type':'application/json', Authorization:'Bearer '+feedKey},
-   body:JSON.stringify({checked,shows})
+   body:JSON.stringify({checked,shows,listing})
   })
   if (!response.ok) throw Error('Server returned '+response.status)
   const {saved} = await response.json()
   if (typeof saved !== 'boolean') throw Error('Unexpected upload response')
-  const readback = await fetch(endpoint, {cache:'no-store', redirect:'error', signal:AbortSignal.timeout(10000)})
+  const query = new URL(endpoint)
+  if(listing)query.searchParams.set('listing',listing.id)
+  const readback = await fetch(query, {cache:'no-store', redirect:'error', signal:AbortSignal.timeout(10000)})
   if (!readback.ok) throw Error('Could not verify saved scan. Server returned '+readback.status)
   const {snapshot} = await readback.json()
   if (!Number.isSafeInteger(snapshot?.checked) || snapshot.checked < checked || !Array.isArray(snapshot.shows) || !snapshot.shows.length) {
