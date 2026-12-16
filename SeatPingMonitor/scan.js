@@ -50,7 +50,13 @@ function inspect(){
 }
 if(typeof document!=='undefined'&&typeof chrome!=='undefined'&&chrome.runtime?.id){
  chrome.runtime.onMessage.addListener((msg,_,reply)=>{
-  if(msg.fullScan){scanFullPage().then(reply,error=>reply({error:error.message,pageUrl:location.href}));return true}
+  if(msg.fullScan){
+   scanFullPage().then(result=>{
+    if(!result.error)lastPublished=scanSignature(result)
+    reply(result)
+   },error=>reply({error:error.message,pageUrl:location.href}))
+   return true
+  }
   if(msg.scan){clearTimeout(scanTimer);reply(readScan());return}
   if(!msg.refresh)return
   const valid=msg.listingId?bmsListing(location.href)?.id===msg.listingId:validPath(location.pathname)
@@ -82,12 +88,15 @@ if(typeof document!=='undefined'&&typeof chrome!=='undefined'&&chrome.runtime?.i
   }catch(e){result={error:e.message}}
   return {...result,pageUrl:location.href}
  }
+ function scanSignature(result){
+  return JSON.stringify([result.pageUrl,result.error,result.states])
+ }
  function scan(){
   const result=readScan()
-  const signature=JSON.stringify([result.pageUrl,result.error,result.states])
+  const signature=scanSignature(result)
   if(signature===lastPublished)return
   lastPublished=signature
-  chrome.runtime.sendMessage(result).catch(()=>{lastPublished=''})
+  chrome.runtime.sendMessage(result).catch(()=>{if(lastPublished===signature)lastPublished=''})
  }
  let sweeping=false
  async function scanFullPage(){
