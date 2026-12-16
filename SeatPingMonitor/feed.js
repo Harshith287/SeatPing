@@ -13,6 +13,14 @@ async function uploadSnapshot(states, checked, listing){
   const shows = Object.entries(states).map(([listing,status]) => ({
    cinema:listing.slice(0,-8), time:listing.slice(-5), status
   }))
+  const query = new URL(endpoint)
+  if(listing){
+   query.searchParams.set('listing',listing.id)
+   const preflight=await fetch(query,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)})
+   if (!preflight.ok || !Array.isArray((await preflight.json()).listings)) {
+    throw Error('Restart SeatPing from the updated production folder before uploading this listing')
+   }
+  }
   const response = await fetch(endpoint, {
    method:'POST', redirect:'error', signal:AbortSignal.timeout(10000),
    headers:{'Content-Type':'application/json', Authorization:'Bearer '+feedKey},
@@ -21,12 +29,10 @@ async function uploadSnapshot(states, checked, listing){
   if (!response.ok) throw Error('Server returned '+response.status)
   const {saved} = await response.json()
   if (typeof saved !== 'boolean') throw Error('Unexpected upload response')
-  const query = new URL(endpoint)
-  if(listing)query.searchParams.set('listing',listing.id)
   const readback = await fetch(query, {cache:'no-store', redirect:'error', signal:AbortSignal.timeout(10000)})
   if (!readback.ok) throw Error('Could not verify saved scan. Server returned '+readback.status)
   const {snapshot} = await readback.json()
-  if (!Number.isSafeInteger(snapshot?.checked) || snapshot.checked < checked || !Array.isArray(snapshot.shows) || !snapshot.shows.length) {
+  if (!Number.isSafeInteger(snapshot?.checked) || snapshot.checked < checked || (listing && snapshot.id !== listing.id) || !Array.isArray(snapshot.shows) || !snapshot.shows.length) {
    throw Error('Server acknowledged the upload but did not return the saved scan at '+url.origin)
   }
   const scanTime = new Date(snapshot.checked).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})
