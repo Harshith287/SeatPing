@@ -32,7 +32,20 @@ async function run(msg,sender){
   await chrome.storage.session.set({BMS:tab.id,bmsTarget:listing})
   await db.set({BMSStatus:'Reading selected listing...',feedStatus:'Waiting for the selected listing scan'})
   await chrome.alarms.create('check',{periodInMinutes:5})
-  await chrome.tabs.sendMessage(tab.id,{scan:true}).catch(()=>chrome.tabs.reload(tab.id))
+  let result
+  try{
+   result=await chrome.tabs.sendMessage(tab.id,{scan:true},{frameId:0})
+  }catch{
+   await db.set({BMSStatus:'Reloading the BookMyShow tab to start the scanner...'})
+   await chrome.tabs.reload(tab.id)
+   return
+  }
+  if(!result?.pageUrl){
+   await db.set({BMSStatus:'Reloading the BookMyShow tab to update the scanner...'})
+   await chrome.tabs.reload(tab.id)
+   return
+  }
+  await run(result,{tab,url:tab.url})
   return
  }
  if(msg.action==='start'){
@@ -66,9 +79,13 @@ async function run(msg,sender){
   }
   if(sender.tab?.id!==id)continue
   if(key==='BMS'){
-   const viewed=bmsListing(sender.url)
-   if(!viewed||Date.now()>=Date.parse(viewed.day+'T00:00:00+05:30')+86400000)continue
-   if(msg.listing&&msg.listing.id!==viewed.id)continue
+   if(!bmsListing(sender.url)&&!bmsListing(sender.tab.url))continue
+   const viewed=bmsListing(msg.pageUrl||sender.url)
+   const liveTab=await chrome.tabs.get(id).catch(()=>null)
+   const current=bmsListing(liveTab?.url||sender.tab.url||sender.url)
+   if(!viewed||viewed.id!==current?.id)return status('The tab changed during the scan. Waiting for the current listing.')
+   if(Date.now()>=Date.parse(viewed.day+'T00:00:00+05:30')+86400000)return status('This listing date has ended.')
+   if(msg.listing&&msg.listing.id!==viewed.id)return status('The listing changed before the scan finished.')
    if(viewed.id!==tabs.bmsTarget?.id){
     await resetBmsRetry()
     await chrome.storage.session.set({bmsTarget:viewed})
@@ -111,7 +128,14 @@ function enqueue(task){
  return pending
 }
 chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
- enqueue(()=>run(msg,sender)).then(()=>reply(true),e=>reply(e.message))
+ enqueue(async()=>{
+  try { await run(msg,sender);reply(true) }
+  catch(error){
+   const {BMS}=await chrome.storage.session.get('BMS')
+   if(sender.tab?.id&&sender.tab.id===BMS)await db.set({BMSStatus:'Scan failed: '+error.message})
+   reply(error.message)
+  }
+ }).catch(console.error)
  return true
 })
 chrome.alarms.onAlarm.addListener(alarm=>{

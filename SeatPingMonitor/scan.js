@@ -50,13 +50,13 @@ function inspect(){
 }
 if(typeof document!=='undefined'&&typeof chrome!=='undefined'&&chrome.runtime?.id){
  chrome.runtime.onMessage.addListener((msg,_,reply)=>{
-  if(msg.scan){scheduleScan(3000);reply(true);return}
+  if(msg.scan){clearTimeout(scanTimer);reply(readScan());return}
   if(!msg.refresh)return
   const valid=msg.listingId?bmsListing(location.href)?.id===msg.listingId:validPath(location.pathname)
   reply(valid)
   if(valid)location.reload()
  })
- function scan(){
+ function readScan(){
   let result
   try{
    result=inspect()
@@ -65,7 +65,10 @@ if(typeof document!=='undefined'&&typeof chrome!=='undefined'&&chrome.runtime?.i
     result.states=availability(result.shows,result.diagnostics)
    }
   }catch(e){result={error:e.message}}
-  chrome.runtime.sendMessage(result).catch(()=>{})
+  return {...result,pageUrl:location.href}
+ }
+ function scan(){
+  chrome.runtime.sendMessage(readScan()).catch(()=>{})
  }
  let scanTimer
  function scheduleScan(delay){
@@ -81,7 +84,7 @@ if(typeof document!=='undefined'&&typeof chrome!=='undefined'&&chrome.runtime?.i
    observed=next
    clearTimeout(scanTimer)
    if(!next)return
-   chrome.runtime.sendMessage({navigation:true}).catch(()=>{})
+   chrome.runtime.sendMessage({navigation:true,pageUrl:location.href}).catch(()=>{})
    scheduleScan(5000)
   },750)
  }
