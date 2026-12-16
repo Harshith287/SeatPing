@@ -19,33 +19,40 @@ async function stop(){
  await chrome.storage.session.clear()
  await db.set({BMSStatus:'Stopped'})
 }
+async function followTab(tab,{force=false}={}){
+ const listing=bmsListing(tab?.url)
+ if(!listing||Date.now()>=Date.parse(listing.day+'T00:00:00+05:30')+86400000)return
+ const {BMS,bmsTarget}=await chrome.storage.session.get(['BMS','bmsTarget'])
+ if(!force&&BMS===tab.id&&bmsTarget?.id===listing.id)return
+ await resetBmsRetry()
+ await chrome.storage.session.set({BMS:tab.id,bmsTarget:listing})
+ await db.set({BMSStatus:'Reading active listing...',feedStatus:'Waiting for the active listing scan'})
+ let result
+ try{
+  result=await chrome.tabs.sendMessage(tab.id,{scan:true},{frameId:0})
+ }catch{
+  await db.set({BMSStatus:'Waiting for the BookMyShow page to finish loading...'})
+ }
+ if(result?.pageUrl)await run(result,{tab,url:tab.url})
+ else if(force)await chrome.tabs.reload(tab.id)
+}
+async function followActiveTab(tabId,force=false){
+ const {followBms}=await chrome.storage.session.get('followBms')
+ if(!followBms)return
+ const tab=await chrome.tabs.get(tabId).catch(()=>null)
+ if(tab?.active)await followTab(tab,{force})
+}
 async function run(msg,sender){
  if(msg.action==='upload'){const {current,checked,listing}=await db.get(['current','checked','listing']);const {bmsTarget}=await chrome.storage.session.get('bmsTarget');if(!current||(bmsTarget&&listing?.id!==bmsTarget.id))throw Error('Wait for the current listing to finish scanning');return uploadSnapshot(current,checked,listing)}
  if(msg.action==='test')return deliverAlert('BMS','Test',['Test notification'],true)
  if(msg.action==='stop')return stop()
  if(msg.action==='track'){
-  const [tab]=await chrome.tabs.query({active:true,currentWindow:true})
-  const listing=bmsListing(tab?.url)
-  if(!listing)throw Error('Open a Hyderabad BookMyShow showtimes tab and select a date first.')
-  if(Date.now()>=Date.parse(listing.day+'T00:00:00+05:30')+86400000)throw Error('Choose a current or upcoming listing.')
   await stop()
-  await chrome.storage.session.set({BMS:tab.id,bmsTarget:listing})
-  await db.set({BMSStatus:'Reading selected listing...',feedStatus:'Waiting for the selected listing scan'})
+  await chrome.storage.session.set({followBms:true})
+  await db.set({BMSStatus:'Open a Hyderabad BookMyShow showtimes page to start scanning'})
   await chrome.alarms.create('check',{periodInMinutes:5})
-  let result
-  try{
-   result=await chrome.tabs.sendMessage(tab.id,{scan:true},{frameId:0})
-  }catch{
-   await db.set({BMSStatus:'Reloading the BookMyShow tab to start the scanner...'})
-   await chrome.tabs.reload(tab.id)
-   return
-  }
-  if(!result?.pageUrl){
-   await db.set({BMSStatus:'Reloading the BookMyShow tab to update the scanner...'})
-   await chrome.tabs.reload(tab.id)
-   return
-  }
-  await run(result,{tab,url:tab.url})
+  const [tab]=await chrome.tabs.query({active:true,currentWindow:true})
+  await followTab(tab,{force:true})
   return
  }
  if(msg.action==='start'){
@@ -142,7 +149,22 @@ chrome.alarms.onAlarm.addListener(alarm=>{
  if(alarm.name!=='check'&&alarm.name!==retryAlarm)return
  enqueue(async()=>{
   const {bmsTarget}=await chrome.storage.session.get('bmsTarget')
-  if(bmsTarget&&Date.now()>=Date.parse(bmsTarget.day+'T00:00:00+05:30')+86400000)return stop()
+  if(bmsTarget&&Date.now()>=Date.parse(bmsTarget.day+'T00:00:00+05:30')+86400000){
+   const {followBms}=await chrome.storage.session.get('followBms')
+   if(!followBms)return stop()
+   await resetBmsRetry()
+   await chrome.storage.session.remove(['BMS','bmsTarget'])
+   await db.set({BMSStatus:'Listing ended. Open another BookMyShow showtimes page.'})
+  }
   await run({action:alarm.name===retryAlarm?'retry':'poll'})
  }).catch(console.error)
+})
+
+chrome.tabs.onActivated.addListener(({tabId})=>{
+ enqueue(()=>followActiveTab(tabId)).catch(console.error)
+})
+chrome.tabs.onUpdated.addListener((tabId,change,tab)=>{
+ if(tab.active&&(change.url||change.status==='complete')){
+  enqueue(()=>followActiveTab(tabId)).catch(console.error)
+ }
 })

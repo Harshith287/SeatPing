@@ -1,8 +1,9 @@
 async function refresh(){
  const data=await chrome.storage.local.get(null)
- const tabs=await chrome.storage.session.get(null),active=!!tabs.BMS
+ const tabs=await chrome.storage.session.get(null),active=!!(tabs.BMS||tabs.followBms)
  for(const key of ['BMS','District'])document.getElementById(key).textContent=key+' - '+(data[key+'Status']||'No checks yet')
- document.getElementById('state').textContent=active?'Monitoring enabled':'Stopped'
+ document.getElementById('state').textContent=tabs.followBms?'Following active BookMyShow listings':active?'Monitoring enabled':'Stopped'
+ document.getElementById('track').disabled=!!tabs.followBms
  document.getElementById('start').disabled=active
  document.getElementById('bms').disabled=active
  document.getElementById('District').hidden=!tabs.District
