@@ -56,19 +56,37 @@ if(typeof document!=='undefined'&&typeof chrome!=='undefined'&&chrome.runtime?.i
   reply(valid)
   if(valid)location.reload()
  })
+ let observedPage=''
+ let observedShows={}
+ let lastPublished=''
  function readScan(){
+  const page=location.pathname+location.search
+  if(page!==observedPage){
+   observedPage=page
+   observedShows={}
+   lastPublished=''
+  }
   let result
   try{
    result=inspect()
    if(result.listing){
     result.diagnostics={}
-    result.states=availability(result.shows,result.diagnostics)
+    const visibleStates=availability(result.shows,result.diagnostics)
+    for(const [show,state] of Object.entries(visibleStates)){
+     if(state!=='Unknown'||!Object.hasOwn(observedShows,show))observedShows[show]=state
+    }
+    result.states={...observedShows}
+    result.shows=Object.keys(observedShows)
    }
   }catch(e){result={error:e.message}}
   return {...result,pageUrl:location.href}
  }
  function scan(){
-  chrome.runtime.sendMessage(readScan()).catch(()=>{})
+  const result=readScan()
+  const signature=JSON.stringify([result.pageUrl,result.error,result.states])
+  if(signature===lastPublished)return
+  lastPublished=signature
+  chrome.runtime.sendMessage(result).catch(()=>{lastPublished=''})
  }
  let scanTimer
  function scheduleScan(delay){
@@ -78,6 +96,12 @@ if(typeof document!=='undefined'&&typeof chrome!=='undefined'&&chrome.runtime?.i
  scheduleScan(10000)
  if(location.hostname==='in.bookmyshow.com'){
   let observed=bmsListing(location.href)?.id
+  let updateTimer
+  const observer=new MutationObserver(()=>{
+   clearTimeout(updateTimer)
+   updateTimer=setTimeout(()=>{if(bmsListing(location.href))scan()},1200)
+  })
+  observer.observe(document.querySelector('main')||document.body,{childList:true,subtree:true,characterData:true})
   setInterval(()=>{
    const next=bmsListing(location.href)?.id
    if(next===observed)return
