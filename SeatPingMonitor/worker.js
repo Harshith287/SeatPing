@@ -187,9 +187,9 @@ async function run(msg,sender){
    const checked=Date.now()
    await db.set({[stateKey]:known,listing:msg.listing,diagnostics:msg.diagnostics||{},current:msg.states,checked})
    await uploadSnapshot(msg.states,checked,msg.listing)
-   if(opened.length)await deliverAlert(key,'Availability returned',opened,false,msg.listing)
+   if(opened.length)await deliverAlert(key,'Availability returned',opened,false,msg.listing,msg.scanStartedAt)
   }
-  if(added.length)await deliverAlert(key,'New shows',added,false,msg.listing)
+  if(added.length)await deliverAlert(key,'New shows',added,false,msg.listing,msg.scanStartedAt)
   await db.set({[scope]:[...new Set([...(old||[]),...msg.shows])]})
   await status(msg.shows.length+' shows, '+(old?added.length+' new':'baseline saved'))
  }

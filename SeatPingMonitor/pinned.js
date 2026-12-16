@@ -76,6 +76,6 @@ async function receivePinned(watch,message){
  await db.set({[scope]:[...new Set([...(previous[scope]||[]),...message.shows])],[stateKey]:known})
  await savePinned(watch,{listing:message.listing,checked,count:message.shows.length,status:'Scan complete',backoff:0})
  await uploadSnapshot(message.states,checked,message.listing)
- if(opened.length)await deliverAlert('BMS','Availability returned',opened,false,message.listing)
- if(added.length)await deliverAlert('BMS','New shows',added,false,message.listing)
+ if(opened.length)await deliverAlert('BMS','Availability returned',opened,false,message.listing,message.scanStartedAt)
+ if(added.length)await deliverAlert('BMS','New shows',added,false,message.listing,message.scanStartedAt)
 }

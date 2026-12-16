@@ -66,7 +66,7 @@ if(typeof document!=='undefined'&&typeof chrome!=='undefined'&&chrome.runtime?.i
  let observedPage=''
  let observedShows={}
  let lastPublished=''
- function readScan(){
+ function readScan(scanStartedAt=Date.now()){
   const page=location.pathname+location.search
   if(page!==observedPage){
    observedPage=page
@@ -86,7 +86,7 @@ if(typeof document!=='undefined'&&typeof chrome!=='undefined'&&chrome.runtime?.i
     result.shows=Object.keys(observedShows)
    }
   }catch(e){result={error:e.message}}
-  return {...result,pageUrl:location.href}
+  return {...result,scanStartedAt,pageUrl:location.href}
  }
  function scanSignature(result){
   return JSON.stringify([result.pageUrl,result.error,result.states])
@@ -101,6 +101,7 @@ if(typeof document!=='undefined'&&typeof chrome!=='undefined'&&chrome.runtime?.i
  let sweeping=false
  async function scanFullPage(){
   if(sweeping)throw Error('A full scan is already running')
+  const scanStartedAt=Date.now()
   const url=location.href
   const start=window.scrollY
   const scroller=document.scrollingElement
@@ -119,7 +120,7 @@ if(typeof document!=='undefined'&&typeof chrome!=='undefined'&&chrome.runtime?.i
     readScan()
     const bottom=Math.max(0,scroller.scrollHeight-window.innerHeight)
     if(position>=bottom){
-     if(++bottomChecks>=3)return readScan()
+     if(++bottomChecks>=3)return readScan(scanStartedAt)
     }else{
      bottomChecks=0
      position=Math.min(bottom,position+step)
