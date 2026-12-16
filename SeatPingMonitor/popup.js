@@ -1,0 +1,84 @@
+async function refresh(){
+ const data=await chrome.storage.local.get(null)
+ const tabs=await chrome.storage.session.get(null),active=!!tabs.BMS
+ for(const key of ['BMS','District'])document.getElementById(key).textContent=key+' - '+(data[key+'Status']||'No checks yet')
+ document.getElementById('state').textContent=active?'Monitoring enabled':'Stopped'
+ document.getElementById('start').disabled=active
+ document.getElementById('bms').disabled=active
+ document.getElementById('District').hidden=!tabs.District
+ const panel=document.getElementById('shows')
+ panel.replaceChildren()
+ if(active&&data.current){
+  const header=document.createElement('b')
+  header.textContent='BMS / Last scan '+new Date(data.checked).toLocaleTimeString()
+  panel.append(header)
+  if(data.alertError)panel.append(document.createTextNode(data.alertError))
+  for(const [state,color] of Object.entries({'Available':'#71f1cf','Filling fast':'#ffc255','Grey':'#bbc0cf','Unavailable':'#ff9696','Unknown':'#dadcef'})){
+   const rows=Object.keys(data.current).filter(k=>data.current[k]===state)
+   if(!rows.length)continue
+   const group=document.createElement('details'),title=document.createElement('summary')
+   title.textContent=state+' ('+rows.length+')'
+   title.style.cssText='cursor:pointer;padding:6px 0;color:'+color
+   group.append(title)
+   for(const row of rows){
+    const line=document.createElement('div')
+    line.textContent=row
+    group.append(line)
+   }
+   panel.append(group)
+  }
+ }
+ document.getElementById('stop').disabled=!active
+}
+for(const action of ['bms','start','stop'])document.getElementById(action).onclick=async()=>{
+ const result=await chrome.runtime.sendMessage(action==='bms'?{action:'start',onlyBMS:true}:{action})
+ await refresh()
+ if(result!==true)document.getElementById('state').textContent=result
+}
+refresh()
+chrome.storage.onChanged.addListener(refresh)
+
+document.getElementById('test').onclick=async()=>{
+ const button=document.getElementById('test')
+ button.disabled=true
+ const result=await chrome.runtime.sendMessage({action:'test'}).catch(e=>e.message)
+ document.getElementById('testResult').textContent=result===true?'Test requested. Check your desktop notifications.':String(result)
+ button.disabled=false
+}
+document.getElementById('allCinemas').onchange=async e=>{
+ await chrome.storage.local.set({selectedCinemas:e.target.checked?null:[]})
+}
+async function preferences(){
+ const data=await chrome.storage.local.get(null)
+ const selected=data.selectedCinemas
+ const all=!Array.isArray(selected)
+ document.getElementById('allCinemas').checked=all
+ const options=new Set(Array.isArray(selected)?selected:[])
+ for(const provider of ['BMS','District'])for(const show of data[provider]||[])options.add(provider+'|'+show.split(' | ')[0])
+ const list=document.getElementById('cinemas')
+ list.replaceChildren()
+ for(const value of [...options].sort()){
+  const label=document.createElement('label'),box=document.createElement('input')
+  box.type='checkbox';box.checked=all||selected.includes(value);box.disabled=all
+  box.onchange=async()=>{
+   const current=(await chrome.storage.local.get('selectedCinemas')).selectedCinemas||[]
+   await chrome.storage.local.set({selectedCinemas:box.checked?[...new Set([...current,value])]:current.filter(v=>v!==value)})
+  }
+  label.style.display='block'
+  label.append(box,document.createTextNode(value.replace('|',' - ')))
+  list.append(label)
+ }
+ document.getElementById('selectionStatus').textContent=all?'All cinema alerts enabled.':selected.length?selected.length+' cinemas selected.':'No cinemas selected. Booking alerts are paused.'
+ const history=document.getElementById('history')
+ history.replaceChildren()
+ if(!data.history?.length)history.textContent='No alerts yet.'
+ for(const entry of data.history||[]){
+  const item=document.createElement('details'),summary=document.createElement('summary'),body=document.createElement('p')
+  summary.textContent=new Date(entry.time).toLocaleString()+' - '+entry.provider+' '+entry.kind+' - '+entry.delivery
+  body.textContent=entry.shows.join('\n')+(entry.error?' - '+entry.error:'')
+  body.style.whiteSpace='pre-line'
+  item.append(summary,body);history.append(item)
+ }
+}
+preferences()
+chrome.storage.onChanged.addListener(preferences)
