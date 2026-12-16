@@ -50,6 +50,7 @@ function inspect(){
 }
 if(typeof document!=='undefined'&&typeof chrome!=='undefined'&&chrome.runtime?.id){
  chrome.runtime.onMessage.addListener((msg,_,reply)=>{
+  if(msg.fullScan){scanFullPage().then(reply,error=>reply({error:error.message,pageUrl:location.href}));return true}
   if(msg.scan){clearTimeout(scanTimer);reply(readScan());return}
   if(!msg.refresh)return
   const valid=msg.listingId?bmsListing(location.href)?.id===msg.listingId:validPath(location.pathname)
@@ -88,6 +89,39 @@ if(typeof document!=='undefined'&&typeof chrome!=='undefined'&&chrome.runtime?.i
   lastPublished=signature
   chrome.runtime.sendMessage(result).catch(()=>{lastPublished=''})
  }
+ let sweeping=false
+ async function scanFullPage(){
+  if(sweeping)throw Error('A full scan is already running')
+  const url=location.href
+  const start=window.scrollY
+  const scroller=document.scrollingElement
+  const pause=()=>new Promise(resolve=>setTimeout(resolve,300))
+  const step=Math.max(250, Math.floor(window.innerHeight*0.75))
+  sweeping=true
+  clearTimeout(scanTimer)
+  try{
+   let position=0
+   let bottomChecks=0
+   for(let i=0;i<100;i++){
+    if(location.href!==url)throw Error('The listing changed during the scan')
+    window.scrollTo({top:position,behavior:'instant'})
+    await pause()
+    if(location.href!==url)throw Error('The listing changed during the scan')
+    readScan()
+    const bottom=Math.max(0,scroller.scrollHeight-window.innerHeight)
+    if(position>=bottom){
+     if(++bottomChecks>=3)return readScan()
+    }else{
+     bottomChecks=0
+     position=Math.min(bottom,position+step)
+    }
+   }
+   throw Error('Could not reach the end of the listing. Scroll to load the remaining cinemas.')
+  }finally{
+   if(location.href===url)window.scrollTo({top:start,behavior:'instant'})
+   sweeping=false
+  }
+ }
  let scanTimer
  function scheduleScan(delay){
   clearTimeout(scanTimer)
@@ -98,8 +132,9 @@ if(typeof document!=='undefined'&&typeof chrome!=='undefined'&&chrome.runtime?.i
   let observed=bmsListing(location.href)?.id
   let updateTimer
   const observer=new MutationObserver(()=>{
+   if(sweeping)return
    clearTimeout(updateTimer)
-   updateTimer=setTimeout(()=>{if(bmsListing(location.href))scan()},1200)
+   updateTimer=setTimeout(()=>{if(!sweeping&&bmsListing(location.href))scan()},1200)
   })
   observer.observe(document.querySelector('main')||document.body,{childList:true,subtree:true,characterData:true})
   setInterval(()=>{

@@ -44,6 +44,24 @@ async function followActiveTab(tabId,force=false){
 }
 async function run(msg,sender){
  if(msg.action==='upload'){const {current,checked,listing}=await db.get(['current','checked','listing']);const {bmsTarget}=await chrome.storage.session.get('bmsTarget');if(!current||(bmsTarget&&listing?.id!==bmsTarget.id))throw Error('Wait for the current listing to finish scanning');return uploadSnapshot(current,checked,listing)}
+ if(msg.action==='fullScan'){
+  const {BMS}=await chrome.storage.session.get('BMS')
+  const [tab]=await chrome.tabs.query({active:true,currentWindow:true})
+  if(tab?.id!==BMS||!bmsListing(tab?.url))throw Error('Open the monitored BookMyShow listing first')
+  await db.set({BMSStatus:'Scanning the full BookMyShow page...'})
+  let result
+  try{
+   result=await chrome.tabs.sendMessage(tab.id,{fullScan:true},{frameId:0})
+  }catch{
+   result={error:'Refresh this BookMyShow tab to load the updated scanner',pageUrl:tab.url}
+  }
+  if(!result?.shows) {
+   const message=result?.error||'The scanner did not respond. Refresh the BookMyShow tab.'
+   await db.set({BMSStatus:message})
+   throw Error(message)
+  }
+  return run(result,{tab,url:tab.url})
+ }
  if(msg.action==='test')return deliverAlert('BMS','Test',['Test notification'],true)
  if(msg.action==='stop')return stop()
  if(msg.action==='track'){

@@ -34,6 +34,7 @@ async function refresh(){
   }
  }
  document.getElementById('stop').disabled=!active
+ document.getElementById('fullScan').disabled=!tabs.BMS||!!document.getElementById('fullScan').dataset.running
 }
 for(const action of ['track','bms','start','stop'])document.getElementById(action).onclick=async()=>{
  const result=await chrome.runtime.sendMessage(action==='bms'?{action:'start',onlyBMS:true}:{action})
@@ -120,3 +121,14 @@ feedField('upload').onclick=async()=>{
 function refreshFeedStatus(){chrome.storage.local.get('feedStatus').then(data=>{feedField('feedStatus').textContent=data.feedStatus||''})}
 refreshFeedStatus()
 chrome.storage.onChanged.addListener(changes=>{if(changes.feedStatus)refreshFeedStatus()})
+
+document.getElementById('fullScan').onclick=async event=>{
+ const button=event.currentTarget, result=document.getElementById('scanResult')
+ button.dataset.running='true'
+ button.disabled=true
+ result.textContent='Scanning. Keep this tab open.'
+ const response=await chrome.runtime.sendMessage({action:'fullScan'}).catch(error=>error.message)
+ result.textContent=response===true?'Full-page scan finished.':String(response)
+ delete button.dataset.running
+ await refresh()
+}
