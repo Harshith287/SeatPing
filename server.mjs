@@ -1,3 +1,5 @@
+import {bookMyShowRoute} from './bms-feed.mjs'
+const bms=bookMyShowRoute()
 import {accounts} from './accounts.mjs'
 const account=accounts({onDelivery:()=>publish(),secure:process.env.PUBLIC_HTTPS==='true'})
 import {getRules,alertFor,validCategories,rulesRoute} from './rules.mjs'
@@ -56,6 +58,7 @@ function ingest(x){
 createServer(async(req,res)=>{
  const end=(s,c=200)=>{res.writeHead(c);res.end(s)}
  if(req.headers.host!=='localhost:'+port&&req.headers.host!=='127.0.0.1:'+port)return end('Forbidden',403)
+ if(bms(req,res))return
  if(account.handle(req,res))return
  if(req.url==='/api/rules')return rulesRoute(req,res)
  if(tmdb(req,res))return
@@ -78,9 +81,3 @@ createServer(async(req,res)=>{
  end(ingest(x))
  }catch{end('Invalid update',400)}
 }).listen(port,'127.0.0.1',()=>console.log('http://localhost:'+port))
-
-
-
-
-
-

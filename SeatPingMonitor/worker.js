@@ -1,6 +1,7 @@
 importScripts('scan.js')
 importScripts('availability.js')
 importScripts('alerts.js')
+importScripts('feed.js')
 const urls={
  BMS:'https://in.bookmyshow.com/movies/hyderabad/avengers-doomsday-3d-hyderabad/buytickets/et00526289?date=20261217',
  District:'https://www.district.in/movies/avengers-doomsday-movie-tickets-in-hyderabad-MV176735?frmtid=mm5dpqtqjz&fromdate=2026-12-17'
@@ -12,6 +13,7 @@ async function stop(){
  await db.set({BMSStatus:'Stopped'})
 }
 async function run(msg,sender){
+ if(msg.action==='upload'){const {current,checked}=await db.get(['current','checked']);if(!current)throw Error('No BookMyShow scan yet');return uploadSnapshot(current,checked)}
  if(msg.action==='test')return deliverAlert('BMS','Test',['Test notification'],true)
  if(msg.action==='stop')return stop()
  if(msg.action==='start'){
@@ -40,7 +42,9 @@ async function run(msg,sender){
   const added=changes(old,msg.shows)
   if(key==='BMS'&&msg.states){
    const {known,opened}=transition((await db.get('known')).known||{},msg.states)
-   await db.set({known,diagnostics:msg.diagnostics||{},current:msg.states,checked:Date.now()})
+   const checked=Date.now()
+   await db.set({known,diagnostics:msg.diagnostics||{},current:msg.states,checked})
+   await uploadSnapshot(msg.states,checked)
    if(opened.length)await deliverAlert(key,'Availability returned',opened)
   }
   if(added.length)await deliverAlert(key,'New shows',added)
@@ -58,10 +62,3 @@ chrome.alarms.onAlarm.addListener(async()=>{
  if(Date.now()>Date.parse('2026-12-18T00:00:00+05:30'))return stop()
  await run({action:'poll'})
 })
-
-
-
-
-
-
-

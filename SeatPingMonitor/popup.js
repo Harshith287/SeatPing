@@ -82,3 +82,33 @@ async function preferences(){
 }
 preferences()
 chrome.storage.onChanged.addListener(preferences)
+const feedField=id=>document.getElementById(id)
+chrome.storage.local.get(['feedUrl','feedKey']).then(data=>{
+ feedField('feedUrl').value=data.feedUrl||''
+ feedField('feedKey').value=data.feedKey||''
+})
+feedField('feed').onsubmit=async event=>{
+ event.preventDefault()
+ try {
+  const address=feedField('feedUrl').value.trim(), key=feedField('feedKey').value.trim()
+  if (!address && !key) {
+   await chrome.storage.local.remove(['feedUrl','feedKey','feedStatus'])
+   feedField('feedStatus').textContent='Shared feed disconnected'
+   return
+  }
+  const url=new URL(address)
+  if (!key || url.username || url.password || !(url.protocol==='https:' ||
+      (url.protocol==='http:' && ['localhost','127.0.0.1'].includes(url.hostname)))) {
+   throw Error('Enter a collector key and an HTTPS or localhost address')
+  }
+  if (!await chrome.permissions.request({origins:[url.protocol+'//'+url.hostname+'/*']})) throw Error('Server access declined')
+  await chrome.storage.local.set({feedUrl:url.origin,feedKey:key,feedStatus:'Ready to upload a scan'})
+ } catch(error){feedField('feedStatus').textContent=error.message}
+}
+feedField('upload').onclick=async()=>{
+ const response=await chrome.runtime.sendMessage({action:'upload'})
+ if(response!==true)feedField('feedStatus').textContent=String(response)
+}
+function refreshFeedStatus(){chrome.storage.local.get('feedStatus').then(data=>{feedField('feedStatus').textContent=data.feedStatus||''})}
+refreshFeedStatus()
+chrome.storage.onChanged.addListener(changes=>{if(changes.feedStatus)refreshFeedStatus()})

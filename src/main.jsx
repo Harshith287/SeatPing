@@ -1,3 +1,4 @@
+import BookMyShowFeed from './BookMyShowFeed.jsx'
 import Community from './Community'
 import {Dashboard,useAccount} from './Account'
 import {MetadataProvider} from './Metadata'
@@ -73,6 +74,7 @@ function App(){
  return <>
  <MetadataProvider catalog={rows}><Header board={board} dashboard={dashboard} personal={personal} {...{library,page,search,setSearch:v=>{back();setSearch(v)}}} alerts={()=>setModal({})}/>
  <main>
+ {!board&&!personal&&!library&&<BookMyShowFeed/>}
  {account.error&&<p className="accountError">{account.error}</p>}
  {board?<Community key={board+(account.user?.email||'guest')} account={account} admin={board.split('?')[0]==='#admin'} rows={rows} open={open} today={today} initial={new URLSearchParams(board.split('?')[1]||'').get('film')||''}/>:personal?<Dashboard account={account} rows={sorted} alerts={()=>setModal({})} library={()=>page(true)} open={open} today={today} refreshKey={!!modal}/>:title?(selected?<Details row={selected} back={back} shows={inventory.data.shows} save={<Save name={title} {...watch}/>} choose={()=>setModal({initial:title})}/>:<div className="bar"><p>{rows.length?'This movie is no longer listed.':stamp}</p><button onClick={back}>Back to movies</button></div>):<>
  {!library&&!search&&period==='All'&&!filter&&<Spotlight rows={[...(account.featured||[]).map(name=>sorted.find(row=>row[0]===name)).filter(Boolean),...sorted.filter(row=>!account.featured?.includes(row[0]))]} open={open} {...watch}/>}
@@ -87,7 +89,3 @@ function App(){
  </>
 }
 createRoot(document.getElementById('root')).render(<App/>)
-
-
-
-
