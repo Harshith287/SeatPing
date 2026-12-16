@@ -3,10 +3,13 @@ async function refresh(){
  const mode=data.watchMode||'normal'
  document.getElementById('watchMode').value=mode
  document.getElementById('cadence').textContent=mode==='fast'?'BookMyShow every minute':'Checks every 5 minutes'
- const tabs=await chrome.storage.session.get(null),active=!!(tabs.BMS||tabs.followBms)
+ const tabs=await chrome.storage.session.get(null),pinnedActive=!!(tabs['pinnedBms:normal']||tabs['pinnedBms:fast']),active=!!(tabs.BMS||tabs.followBms||pinnedActive)
+ renderPinned(tabs)
  for(const key of ['BMS','District'])document.getElementById(key).textContent=key+' - '+(data[key+'Status']||'No checks yet')
- document.getElementById('state').textContent=tabs.followBms?'Following active BookMyShow listings':active?'Monitoring enabled':'Stopped'
- document.getElementById('track').disabled=!!tabs.followBms
+ document.getElementById('state').textContent=pinnedActive?'Pinned watches running':tabs.followBms?'Following active BookMyShow listings':active?'Monitoring enabled':'Stopped'
+ document.getElementById('track').disabled=!!tabs.followBms||pinnedActive
+ document.getElementById('upload').disabled=pinnedActive
+ document.getElementById('watchMode').disabled=pinnedActive
  document.getElementById('start').disabled=active
  document.getElementById('bms').disabled=active
  document.getElementById('District').hidden=!tabs.District
@@ -141,3 +144,29 @@ document.getElementById('watchMode').onchange=async event=>{
  document.getElementById('modeResult').textContent=result===true?'':String(result)
  await refresh()
 }
+
+async function pinnedAction(action,mode){
+ const result=await chrome.runtime.sendMessage({action,mode}).catch(error=>error.message)
+ document.getElementById('pinMessage').textContent=result===true?'':String(result)
+ await refresh()
+}
+function renderPinned(tabs){
+ const section=document.getElementById('pinned')
+ section.replaceChildren()
+ for(const [mode,name] of [['normal','Normal · 5 min'],['fast','Fast Watch · 1 min']]){
+  const watch=tabs['pinnedBms:'+mode]
+  if(!watch)continue
+  const row=document.createElement('div')
+  const title=document.createElement('b')
+  title.textContent=name+' · '+(watch.listing.movie||watch.listing.label)+' · '+watch.listing.day
+  const status=document.createElement('p')
+  status.textContent=watch.status+(watch.checked?' · '+watch.count+' shows at '+new Date(watch.checked).toLocaleTimeString():'')
+  const stop=document.createElement('button')
+  stop.textContent='Stop '+(mode==='fast'?'Fast Watch':'Normal')
+  stop.onclick=()=>pinnedAction('unpin',mode)
+  row.append(title,status,stop)
+  section.append(row)
+ }
+}
+document.getElementById('pinNormal').onclick=()=>pinnedAction('pin','normal')
+document.getElementById('pinFast').onclick=()=>pinnedAction('pin','fast')

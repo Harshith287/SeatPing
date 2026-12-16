@@ -2,6 +2,7 @@ importScripts('listing.js','scan.js')
 importScripts('availability.js')
 importScripts('alerts.js')
 importScripts('feed.js')
+importScripts('pinned.js')
 const urls={
  BMS:'https://in.bookmyshow.com/movies/hyderabad/avengers-doomsday-3d-hyderabad/buytickets/et00526289?date=20261217',
  District:'https://www.district.in/movies/avengers-doomsday-movie-tickets-in-hyderabad-MV176735?frmtid=mm5dpqtqjz&fromdate=2026-12-17'
@@ -21,6 +22,7 @@ async function resetBmsRetry(){
  await chrome.storage.session.remove('bmsRetryCount')
 }
 async function stop(){
+ for(const mode of Object.keys(pinnedModes))await removePinned(mode)
  await chrome.alarms.clear('check')
  await chrome.alarms.clear(fastAlarm)
  await resetBmsRetry()
@@ -52,6 +54,15 @@ async function followActiveTab(tabId,force=false){
  if(tab?.active)await followTab(tab,{force})
 }
 async function run(msg,sender){
+ if(msg.action==='pin')return pinCurrent(msg.mode)
+ if(msg.action==='unpin'){
+  if(!Object.hasOwn(pinnedModes,msg.mode))throw Error('Invalid watch mode')
+  return removePinned(msg.mode)
+ }
+ if(sender?.tab?.id){
+  const watch=(await pinnedWatches()).find(w=>w.tabId===sender.tab.id)
+  if(watch)return receivePinned(watch,msg)
+ }
  if(msg.action==='mode'){
   if(!['normal','fast'].includes(msg.mode))throw Error('Invalid watch mode')
   await db.set({watchMode:msg.mode})
@@ -200,6 +211,14 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
  return true
 })
 chrome.alarms.onAlarm.addListener(alarm=>{
+ const pinnedMode=Object.keys(pinnedModes).find(mode=>pinnedAlarm(mode)===alarm.name)
+ if(pinnedMode){
+  enqueue(async()=>{
+   const watch=(await pinnedWatches()).find(w=>w.mode===pinnedMode)
+   if(watch&&Date.now()>=(watch.backoff||0))await reloadPinned(watch)
+  }).catch(console.error)
+  return
+ }
  if(!['check',retryAlarm,fastAlarm].includes(alarm.name))return
  enqueue(async()=>{
   const {bmsTarget}=await chrome.storage.session.get('bmsTarget')
