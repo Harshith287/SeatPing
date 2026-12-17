@@ -39,6 +39,15 @@ function readChip(node){
 function availability(shows,diagnostics={}){
  const result=Object.fromEntries(shows.map(k=>[k,'Unknown']))
  const seen=new Set()
+ const cinemas=new Set()
+ const byTime=new Map()
+ for(const key of shows){
+  const time=key.slice(-8)
+  const cinema=key.slice(0,-8).toLowerCase()
+  cinemas.add(cinema)
+  if(!byTime.has(time))byTime.set(time,[])
+  byTime.get(time).push({key,cinema})
+ }
  const time=/\b(0?[1-9]|1[012]):([0-5]\d)\s*([ap])\.?m\.?\b/ig
  const times=el=>[...(el.innerText||'').matchAll(time)]
  for(const node of document.querySelectorAll('a,button,div,span,p,time,strong,li,label,h5,h6')){
@@ -48,13 +57,14 @@ function availability(shows,diagnostics={}){
   const match=matches[0]
   const hh=Number(match[1])%12+(match[3].toUpperCase()==='P'?12:0)
   const suffix=' | '+String(hh).padStart(2,'0')+':'+match[2]
-  const candidates=shows.filter(k=>k.endsWith(suffix))
+  const candidates=byTime.get(suffix)
+  if(!candidates)continue
   for(let box=node;box&&box!==document.body;box=box.parentElement){
    const text=(box.innerText||'').replace(/\s+/g,' ').toLowerCase()
-   const keys=candidates.filter(k=>text.includes(k.split(' | ')[0].toLowerCase()))
+   const keys=candidates.filter(({cinema})=>text.includes(cinema))
    if(!keys.length)continue
-   if(keys.length!==1||[...new Set(shows.map(k=>k.split(' | ')[0]))].filter(name=>text.includes(name.toLowerCase())).length!==1)break
-   const key=keys[0],state=readChip(node)
+   if(keys.length!==1||[...cinemas].filter(name=>text.includes(name)).length!==1)break
+   const {key}=keys[0],state=readChip(node)
    const conflict=seen.has(key)&&result[key]!==state
    result[key]=conflict?'Unknown':state
    if(result[key]==='Unknown')diagnostics[key]=conflict?'Conflicting labels':'No recognised availability marker'

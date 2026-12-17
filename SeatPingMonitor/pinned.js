@@ -74,8 +74,9 @@ async function receivePinned(watch,message){
  const {known,opened}=transition(previous[stateKey]||{},message.states)
  const checked=Date.now()
  await db.set({[scope]:[...new Set([...(previous[scope]||[]),...message.shows])],[stateKey]:known})
- await savePinned(watch,{listing:message.listing,checked,count:message.shows.length,status:'Scan complete',backoff:0})
- await uploadSnapshot(message.states,checked,message.listing)
+ const duration=Number.isInteger(message.fullScanMs)?' · Full scan '+(message.fullScanMs/1000).toFixed(2)+' s':''
+ await savePinned(watch,{listing:message.listing,checked,count:message.shows.length,status:'Scan complete'+duration,backoff:0})
  if(opened.length)await deliverAlert('BMS','Availability returned',opened,false,message.listing,message.scanStartedAt)
  if(added.length)await deliverAlert('BMS','New shows',added,false,message.listing,message.scanStartedAt)
+ await uploadSnapshot(message.states,checked,message.listing)
 }

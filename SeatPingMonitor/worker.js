@@ -177,6 +177,7 @@ async function run(msg,sender){
    return status('BookMyShow did not return showtimes. Retry in '+delay/1000+'s.')
   }
   const scope=key==='BMS'?'BMS|'+tabs.bmsTarget.id:key
+  let checked
   const old=(await db.get(scope))[scope]
   const added=changes(old,msg.shows)
   if(key==='BMS'&&msg.states){
@@ -184,14 +185,15 @@ async function run(msg,sender){
    if(msg.listing?.id!==tabs.bmsTarget.id)return status('Listing changed. Select Track this listing again.')
    const stateKey='known|'+msg.listing.id
    const {known,opened}=transition((await db.get(stateKey))[stateKey]||{},msg.states)
-   const checked=Date.now()
+   checked=Date.now()
    await db.set({[stateKey]:known,listing:msg.listing,diagnostics:msg.diagnostics||{},current:msg.states,checked})
-   await uploadSnapshot(msg.states,checked,msg.listing)
    if(opened.length)await deliverAlert(key,'Availability returned',opened,false,msg.listing,msg.scanStartedAt)
   }
   if(added.length)await deliverAlert(key,'New shows',added,false,msg.listing,msg.scanStartedAt)
   await db.set({[scope]:[...new Set([...(old||[]),...msg.shows])]})
-  await status(msg.shows.length+' shows, '+(old?added.length+' new':'baseline saved'))
+  const duration=Number.isInteger(msg.fullScanMs)?' · Full scan '+(msg.fullScanMs/1000).toFixed(2)+' s':''
+  await status(msg.shows.length+' shows, '+(old?added.length+' new':'baseline saved')+duration)
+  if(checked!==undefined)await uploadSnapshot(msg.states,checked,msg.listing)
  }
 }
 let pending=Promise.resolve()

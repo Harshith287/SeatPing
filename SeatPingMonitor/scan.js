@@ -102,6 +102,7 @@ if(typeof document!=='undefined'&&typeof chrome!=='undefined'&&chrome.runtime?.i
  async function scanFullPage(){
   if(sweeping)throw Error('A full scan is already running')
   const scanStartedAt=Date.now()
+  const started=performance.now()
   const url=location.href
   const start=window.scrollY
   const scroller=document.scrollingElement
@@ -117,10 +118,10 @@ if(typeof document!=='undefined'&&typeof chrome!=='undefined'&&chrome.runtime?.i
     window.scrollTo({top:position,behavior:'instant'})
     await pause()
     if(location.href!==url)throw Error('The listing changed during the scan')
-    readScan()
+    const result=readScan(scanStartedAt)
     const bottom=Math.max(0,scroller.scrollHeight-window.innerHeight)
     if(position>=bottom){
-     if(++bottomChecks>=3)return readScan(scanStartedAt)
+     if(++bottomChecks>=3)return {...result,fullScanMs:Math.round(performance.now()-started)}
     }else{
      bottomChecks=0
      position=Math.min(bottom,position+step)
