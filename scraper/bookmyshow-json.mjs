@@ -97,5 +97,5 @@ export async function fetchShowtimes(listing, request = fetch) {
  }
  const elapsedMs = Math.round(performance.now()-start)
  const {screenings,shows} = parseShowtimes(JSON.parse(Buffer.concat(chunks).toString('utf8')),listing)
- return {checked,elapsedMs,listing,screenings,shows}
+ return {checked,elapsedMs,listing,screenings,shows,collectorDetectedAt:Date.now()}
 }

@@ -22,13 +22,13 @@ try {
  while (Date.now()<expires) {
   const cycleStarted = Date.now()
   try {
-   const {shows,checked,elapsedMs,screenings} = await fetchShowtimes(listing)
+   const {shows,checked,elapsedMs,screenings,collectorDetectedAt} = await fetchShowtimes(listing)
    const result = {listing:listing.id,checked,screenings,distinctShows:shows.length,responseMs:elapsedMs}
    if (values.publish) {
     const response = await fetch(feed,{
      method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
      headers:{'content-type':'application/json',authorization:'Bearer '+key},
-     body:JSON.stringify({listing,checked,shows})
+     body:JSON.stringify({listing,checked,shows,collectorDetectedAt})
     })
     if (!response.ok) throw Error('SeatPing rejected the snapshot with HTTP '+response.status)
     result.saved = (await response.json()).saved

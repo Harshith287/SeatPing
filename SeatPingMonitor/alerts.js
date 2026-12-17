@@ -1,11 +1,12 @@
 const cinemaOf=show=>show.split(' | ')[0]
-async function deliverAlert(provider,kind,shows,test=false,listing=null,scanStartedAt,detectedAt){
+async function deliverAlert(provider,kind,shows,test=false,listing=null,scanStartedAt,detectedAt,collector=false){
+ if(!test&&!collector&&provider==='BMS'&&listing?.id&&await collectorOwns(listing.id))return
  const config=await db.get(['selectedCinemas','history'])
  const selected=config.selectedCinemas
  const eligible=test?shows:shows.filter(s=>!Array.isArray(selected)||selected.includes(provider+'|'+cinemaOf(s)))
  if(!eligible.length)return
  const title=test?'SeatPing test notification':provider+' - '+kind
- const record={id:crypto.randomUUID(),time:Date.now(),provider,kind,test,shows:eligible,delivery:'Requested'}
+ const record={...(collector?{source:'collector'}:{}),id:crypto.randomUUID(),time:Date.now(),provider,kind,test,shows:eligible,delivery:'Requested'}
  try{
   const permission=await chrome.notifications.getPermissionLevel()
   if(permission!=='granted')throw Error('Chrome notifications are disabled')

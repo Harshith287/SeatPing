@@ -89,7 +89,7 @@ async function preferences(){
  if(!data.history?.length)history.textContent='No alerts yet.'
  for(const entry of data.history||[]){
   const item=document.createElement('details'),summary=document.createElement('summary'),body=document.createElement('p')
-  summary.textContent=new Date(entry.time).toLocaleString()+' - '+entry.provider+' '+entry.kind+' - '+entry.delivery
+  summary.textContent=new Date(entry.time).toLocaleString()+' - '+entry.provider+(entry.source==='collector'?' collector':'')+' '+entry.kind+' - '+entry.delivery
   if(Number.isSafeInteger(entry.scanToNotificationMs)&&entry.scanToNotificationMs>=0){
    summary.textContent+=' · Scan to notification created: '+entry.scanToNotificationMs+' ms'
   }

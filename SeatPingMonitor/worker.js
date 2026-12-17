@@ -2,7 +2,7 @@ importScripts('listing.js','scan.js')
 importScripts('availability.js')
 importScripts('alerts.js')
 importScripts('feed.js')
-importScripts('pinned.js')
+importScripts('pinned.js','collector-alerts.js')
 const urls={
  BMS:'https://in.bookmyshow.com/movies/hyderabad/avengers-doomsday-3d-hyderabad/buytickets/et00526289?date=20261217',
  District:'https://www.district.in/movies/avengers-doomsday-movie-tickets-in-hyderabad-MV176735?frmtid=mm5dpqtqjz&fromdate=2026-12-17'
@@ -54,6 +54,10 @@ async function followActiveTab(tabId,force=false){
  if(tab?.active)await followTab(tab,{force})
 }
 async function run(msg,sender){
+ if(msg.action==='collectorSnapshot'||msg.action==='stopCollector'){
+  if(sender.url!==chrome.runtime.getURL('collector.html')||!sender.tab?.id)throw Error('Collector alerts require the SeatPing alert tab')
+  return receiveCollectorAlert(msg,sender.tab.id)
+ }
  if(msg.action==='pin')return pinCurrent(msg.mode)
  if(msg.action==='unpin'){
   if(!Object.hasOwn(pinnedModes,msg.mode))throw Error('Invalid watch mode')
@@ -253,7 +257,10 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
   return true
  }
  enqueue(async()=>{
-  try { await run(msg,sender);reply(true) }
+  try {
+   const result=await run(msg,sender)
+   reply(msg.action==='collectorSnapshot'||msg.action==='stopCollector'?result:true)
+  }
   catch(error){
    const {BMS}=await chrome.storage.session.get('BMS')
    if(sender.tab?.id&&sender.tab.id===BMS)await db.set({BMSStatus:'Scan failed: '+error.message})

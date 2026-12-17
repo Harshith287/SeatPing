@@ -19,15 +19,15 @@ const digest = value => createHash('sha256').update(value).digest()
 const states = new Set(['Available', 'Filling fast', 'Grey', 'Unavailable', 'Unknown'])
 
 export function bookMyShowRoute({ key = process.env.BMS_FEED_KEY, file = process.env.BMS_DB_PATH || '.private/bms.sqlite' } = {}) {
- const subscribers = new Set()
- function subscribe(res) {
+ const subscribers = new Map()
+ function subscribe(res, listing) {
   res.writeHead(200, {
    'Content-Type':'text/event-stream',
    'Cache-Control':'no-store, no-transform',
    'X-Accel-Buffering':'no'
   })
   res.write('retry: 3000\n\n')
-  subscribers.add(res)
+  subscribers.set(res,listing)
   const heartbeat = setInterval(() => res.write(': keepalive\n\n'), 20000)
   res.once('close', () => {
    clearInterval(heartbeat)
@@ -50,7 +50,7 @@ export function bookMyShowRoute({ key = process.env.BMS_FEED_KEY, file = process
  return function handle(req, res) {
   const [pathname,query]=(req.url||'').split('?')
   if (pathname === path + '/events' && req.method === 'GET') {
-   subscribe(res)
+   subscribe(res,new URLSearchParams(query).get('collectorListing'))
    return true
   }
   if (pathname !== path) return false
@@ -82,7 +82,7 @@ export function bookMyShowRoute({ key = process.env.BMS_FEED_KEY, file = process
    }
    let input
    try { input = JSON.parse(body) } catch { return send(400, { error: 'Invalid JSON' }) }
-   const { checked, shows, listing } = input || {}
+   const { checked, shows, listing, collectorDetectedAt } = input || {}
    const metadata=listingMetadata(listing)
    if (!metadata) return send(400, {error:'Invalid listing metadata'})
    if (!Number.isSafeInteger(checked) || Math.abs(Date.now() - checked) > 600000 ||
@@ -103,11 +103,20 @@ export function bookMyShowRoute({ key = process.env.BMS_FEED_KEY, file = process
     listings.push({ cinema, time: show.time, status: show.status, seats: null })
    }
    const data = { ...metadata, source:'BookMyShow', city:'Hyderabad', checked, shows:listings }
+   if (collectorDetectedAt !== undefined) {
+    if (!Number.isSafeInteger(collectorDetectedAt) || collectorDetectedAt < checked || collectorDetectedAt > checked + 30000) {
+     return send(400, {error:'Invalid collector detection time'})
+    }
+    data.collectorDetectedAt = collectorDetectedAt
+   }
    const result = database().prepare(`INSERT INTO bms_listings VALUES (?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET checked=excluded.checked,data=excluded.data WHERE excluded.checked > bms_listings.checked`)
     .run(metadata.id, checked, JSON.stringify(data))
    if (result.changes === 1) {
-    for (const client of subscribers) client.write('data: saved\n\n')
+    for (const [client,listing] of subscribers) {
+     if (!listing) client.write('data: saved\n\n')
+     else if (listing === data.id && data.collectorDetectedAt) client.write('event: collector\ndata: '+JSON.stringify(data)+'\n\n')
+    }
    }
    send(200, { saved: result.changes === 1 })
   }

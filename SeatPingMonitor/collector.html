@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>SeatPing collector alerts</title>
+<style>
+ body{background:#101426;color:#eef2ff;font:16px system-ui;max-width:660px;margin:48px auto;padding:0 20px}
+ label{display:block;margin:16px 0}input{display:block;width:min(100%,480px);margin-top:6px;padding:8px}
+ button{padding:8px 12px;margin-right:8px}
+</style>
+<h1>BookMyShow collector alerts</h1>
+<p>Keep this tab open for Chrome alerts. The first fresh snapshot sets a baseline.</p>
+<form>
+ <label>SeatPing server <input id="server" type="url" placeholder="http://localhost:8787" required></label>
+ <label>Listing ID <input id="listing" placeholder="et00526289/2026-12-17" required></label>
+ <button id="connect">Connect</button>
+ <button id="disconnect" type="button" disabled>Disconnect</button>
+</form>
+<p role="status" id="status"></p>
+<script src="collector.js"></script>
+</html>
