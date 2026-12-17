@@ -93,6 +93,9 @@ async function preferences(){
   if(Number.isSafeInteger(entry.scanToNotificationMs)&&entry.scanToNotificationMs>=0){
    summary.textContent+=' · Scan to notification created: '+entry.scanToNotificationMs+' ms'
   }
+  if(Number.isSafeInteger(entry.detectionToNotificationMs)&&entry.detectionToNotificationMs>=0){
+   summary.textContent+=' · Detection to Chrome acceptance: '+entry.detectionToNotificationMs+' ms'
+  }
   body.textContent=entry.shows.join('\n')+(entry.error?' - '+entry.error:'')
   body.style.whiteSpace='pre-line'
   item.append(summary,body);history.append(item)

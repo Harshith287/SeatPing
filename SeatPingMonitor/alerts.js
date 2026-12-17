@@ -1,5 +1,5 @@
 const cinemaOf=show=>show.split(' | ')[0]
-async function deliverAlert(provider,kind,shows,test=false,listing=null,scanStartedAt){
+async function deliverAlert(provider,kind,shows,test=false,listing=null,scanStartedAt,detectedAt){
  const config=await db.get(['selectedCinemas','history'])
  const selected=config.selectedCinemas
  const eligible=test?shows:shows.filter(s=>!Array.isArray(selected)||selected.includes(provider+'|'+cinemaOf(s)))
@@ -14,7 +14,11 @@ async function deliverAlert(provider,kind,shows,test=false,listing=null,scanStar
   if(!test&&Number.isSafeInteger(scanStartedAt)&&scanStartedAt>0&&scanStartedAt<=record.time&&createdAt>=record.time){
    record.scanToNotificationMs=createdAt-scanStartedAt
   }
+  if(!test&&Number.isSafeInteger(detectedAt)&&detectedAt>0&&detectedAt<=record.time&&createdAt>=record.time){
+   record.detectionToNotificationMs=createdAt-detectedAt
+  }
  }catch(e){record.delivery='Failed';record.error=e.message}
  await db.set({alertError:record.error||null,history:[record,...(config.history||[])].slice(0,100)})
  if(test&&record.delivery==='Failed')throw Error(record.error)
+ return record.delivery==='Requested'?eligible:[]
 }

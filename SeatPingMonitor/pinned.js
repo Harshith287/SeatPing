@@ -56,7 +56,7 @@ async function receivePinned(watch,message){
  if(bmsListing(message.pageUrl)?.id!==watch.listing.id)return
  if(watch.sweep&&!message.error){
   await savePinned(watch,{status:'Scanning the full listing...',sweep:false})
-  try{message=await chrome.tabs.sendMessage(watch.tabId,{fullScan:true},{frameId:0})||{error:'Full scan did not respond'}}
+  try{message=await sweepBms(watch.tabId,watch.listing,watch.mode==='fast')||{error:'Full scan did not respond'}}
   catch{message={error:'Full scan did not respond'}}
  }
  if(message.error){
@@ -76,7 +76,9 @@ async function receivePinned(watch,message){
  await db.set({[scope]:[...new Set([...(previous[scope]||[]),...message.shows])],[stateKey]:known})
  const duration=Number.isInteger(message.fullScanMs)?' · Full scan '+(message.fullScanMs/1000).toFixed(2)+' s':''
  await savePinned(watch,{listing:message.listing,checked,count:message.shows.length,status:'Scan complete'+duration,backoff:0})
- if(opened.length)await deliverAlert('BMS','Availability returned',opened,false,message.listing,message.scanStartedAt)
- if(added.length)await deliverAlert('BMS','New shows',added,false,message.listing,message.scanStartedAt)
+ const remainingOpened=opened.filter(show=>!message.earlyOpened?.includes(show))
+ const remainingAdded=added.filter(show=>!message.earlyAdded?.includes(show))
+ if(remainingOpened.length)await deliverAlert('BMS','Availability returned',remainingOpened,false,message.listing,message.scanStartedAt)
+ if(remainingAdded.length)await deliverAlert('BMS','New shows',remainingAdded,false,message.listing,message.scanStartedAt)
  await uploadSnapshot(message.states,checked,message.listing)
 }

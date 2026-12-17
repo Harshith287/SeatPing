@@ -51,7 +51,7 @@ function inspect(){
 if(typeof document!=='undefined'&&typeof chrome!=='undefined'&&chrome.runtime?.id){
  chrome.runtime.onMessage.addListener((msg,_,reply)=>{
   if(msg.fullScan){
-   scanFullPage().then(result=>{
+   scanFullPage(msg.sweepId).then(result=>{
     if(!result.error)lastPublished=scanSignature(result)
     reply(result)
    },error=>reply({error:error.message,pageUrl:location.href}))
@@ -66,7 +66,7 @@ if(typeof document!=='undefined'&&typeof chrome!=='undefined'&&chrome.runtime?.i
  let observedPage=''
  let observedShows={}
  let lastPublished=''
- function readScan(scanStartedAt=Date.now()){
+ function readScan(scanStartedAt=Date.now(),onVerified){
   const page=location.pathname+location.search
   if(page!==observedPage){
    observedPage=page
@@ -79,6 +79,7 @@ if(typeof document!=='undefined'&&typeof chrome!=='undefined'&&chrome.runtime?.i
    if(result.listing){
     result.diagnostics={}
     const visibleStates=availability(result.shows,result.diagnostics)
+    onVerified?.(visibleStates,result.listing)
     for(const [show,state] of Object.entries(visibleStates)){
      if(state!=='Unknown'||!Object.hasOwn(observedShows,show))observedShows[show]=state
     }
@@ -99,7 +100,7 @@ if(typeof document!=='undefined'&&typeof chrome!=='undefined'&&chrome.runtime?.i
   chrome.runtime.sendMessage(result).catch(()=>{if(lastPublished===signature)lastPublished=''})
  }
  let sweeping=false
- async function scanFullPage(){
+ async function scanFullPage(sweepId){
   if(sweeping)throw Error('A full scan is already running')
   const scanStartedAt=Date.now()
   const started=performance.now()
@@ -113,12 +114,20 @@ if(typeof document!=='undefined'&&typeof chrome!=='undefined'&&chrome.runtime?.i
   try{
    let position=0
    let bottomChecks=0
+   const reported=new Map()
    for(let i=0;i<100;i++){
     if(location.href!==url)throw Error('The listing changed during the scan')
     window.scrollTo({top:position,behavior:'instant'})
     await pause()
     if(location.href!==url)throw Error('The listing changed during the scan')
-    const result=readScan(scanStartedAt)
+    const result=readScan(scanStartedAt,sweepId?(visibleStates,listing)=>{
+     const states=Object.fromEntries(Object.entries(visibleStates).filter(([show,state])=>{
+      if(reported.get(show)===state)return false
+      reported.set(show,state)
+      return state==='Available'||state==='Filling fast'
+     }))
+     if(Object.keys(states).length)chrome.runtime.sendMessage({sweepId,states,movie:listing.movie,detectedAt:Date.now()}).catch(()=>{})
+    }:undefined)
     const bottom=Math.max(0,scroller.scrollHeight-window.innerHeight)
     if(position>=bottom){
      if(++bottomChecks>=3)return {...result,fullScanMs:Math.round(performance.now()-started)}

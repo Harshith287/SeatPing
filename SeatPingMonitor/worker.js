@@ -79,7 +79,7 @@ async function run(msg,sender){
   await db.set({BMSStatus:'Scanning the full BookMyShow page...'})
   let result
   try{
-   result=await chrome.tabs.sendMessage(tab.id,{fullScan:true},{frameId:0})
+   result=await sweepBms(tab.id,bmsListing(tab.url),(await db.get('watchMode')).watchMode==='fast')
   }catch{
    result={error:'Refresh this BookMyShow tab to load the updated scanner',pageUrl:tab.url}
   }
@@ -156,7 +156,7 @@ async function run(msg,sender){
    if(tabs.fastSweep===id){
     await chrome.storage.session.remove('fastSweep')
     if(!msg.error){
-     try{msg=await chrome.tabs.sendMessage(id,{fullScan:true},{frameId:0})||{error:'Full scan did not respond'}}
+     try{msg=await sweepBms(id,viewed,true)||{error:'Full scan did not respond'}}
      catch{msg={error:'Full scan did not respond'}}
      if(!msg.error&&msg.listing?.id!==viewed.id)msg={error:'Listing changed during full scan'}
     }
@@ -187,14 +187,58 @@ async function run(msg,sender){
    const {known,opened}=transition((await db.get(stateKey))[stateKey]||{},msg.states)
    checked=Date.now()
    await db.set({[stateKey]:known,listing:msg.listing,diagnostics:msg.diagnostics||{},current:msg.states,checked})
-   if(opened.length)await deliverAlert(key,'Availability returned',opened,false,msg.listing,msg.scanStartedAt)
+   const remaining=opened.filter(show=>!msg.earlyOpened?.includes(show))
+   if(remaining.length)await deliverAlert(key,'Availability returned',remaining,false,msg.listing,msg.scanStartedAt)
   }
-  if(added.length)await deliverAlert(key,'New shows',added,false,msg.listing,msg.scanStartedAt)
+  const remaining=added.filter(show=>!msg.earlyAdded?.includes(show))
+  if(remaining.length)await deliverAlert(key,'New shows',remaining,false,msg.listing,msg.scanStartedAt)
   await db.set({[scope]:[...new Set([...(old||[]),...msg.shows])]})
   const duration=Number.isInteger(msg.fullScanMs)?' · Full scan '+(msg.fullScanMs/1000).toFixed(2)+' s':''
-  await status(msg.shows.length+' shows, '+(old?added.length+' new':'baseline saved')+duration)
+  await status(msg.shows.length+' shows, '+(old?new Set([...added,...(msg.earlyAdded||[])]).size+' new':'baseline saved')+duration)
   if(checked!==undefined)await uploadSnapshot(msg.states,checked,msg.listing)
  }
+}
+const activeSweeps=new Map()
+async function sweepBms(tabId,listing,fast){
+ if(!fast)return chrome.tabs.sendMessage(tabId,{fullScan:true},{frameId:0})
+ const scope='BMS|'+listing.id
+ const stateKey='known|'+listing.id
+ const baseline=await db.get([scope,stateKey])
+ const sweepId=crypto.randomUUID()
+ const sweep={tabId,listing,existing:baseline[scope]?new Set(baseline[scope]):null,
+  known:baseline[stateKey]||{},opened:new Set(),added:new Set(),pending:Promise.resolve()}
+ activeSweeps.set(sweepId,sweep)
+ try{
+  const result=await chrome.tabs.sendMessage(tabId,{fullScan:true,sweepId},{frameId:0})
+  activeSweeps.delete(sweepId)
+  await sweep.pending
+  return result&&{...result,earlyOpened:[...sweep.opened],earlyAdded:[...sweep.added]}
+ }finally{
+  activeSweeps.delete(sweepId)
+  await sweep.pending
+  if(sweep.added.size)await db.set({[scope]:[...new Set([...sweep.existing,...sweep.added])]})
+  if(sweep.opened.size){
+   const accepted=Object.fromEntries([...sweep.opened].map(show=>[show,'Available']))
+   await db.set({[stateKey]:{...sweep.known,...accepted}})
+  }
+ }
+}
+function receiveSweepProgress(msg,sender){
+ const sweep=activeSweeps.get(msg.sweepId)
+ if(!sweep||sender.frameId!==0||sender.tab?.id!==sweep.tabId||bmsListing(sender.url)?.id!==sweep.listing.id)return
+ sweep.pending=sweep.pending.then(async()=>{
+  const tab=await chrome.tabs.get(sweep.tabId).catch(()=>null)
+  if(bmsListing(tab?.url)?.id!==sweep.listing.id||expired(sweep.listing))return
+  const verified=Object.keys(msg.states).filter(show=>['Available','Filling fast'].includes(msg.states[show]))
+  const opened=verified.filter(show=>!sweep.opened.has(show)&&['Grey','Unavailable'].includes(sweep.known[show]))
+  const added=sweep.existing?verified.filter(show=>!sweep.added.has(show)&&!sweep.existing.has(show)):[]
+  for(const [kind,shows,sent] of [['Availability returned',opened,sweep.opened],['New shows',added,sweep.added]]){
+   if(!shows.length)continue
+   const accepted=await deliverAlert('BMS',kind,shows,false,{...sweep.listing,movie:msg.movie||sweep.listing.movie},undefined,msg.detectedAt)
+   for(const show of accepted||[])sent.add(show)
+  }
+ }).catch(console.error)
+ return sweep.pending
 }
 let pending=Promise.resolve()
 function enqueue(task){
@@ -202,6 +246,12 @@ function enqueue(task){
  return pending
 }
 chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
+ if(msg.sweepId){
+  const progress=receiveSweepProgress(msg,sender)
+  if(!progress)return
+  progress.then(()=>reply(true))
+  return true
+ }
  enqueue(async()=>{
   try { await run(msg,sender);reply(true) }
   catch(error){
