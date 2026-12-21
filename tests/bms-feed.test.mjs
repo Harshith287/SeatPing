@@ -29,6 +29,17 @@ test('shared feed keeps only the newest authorized snapshot and preserves unknow
   assert.equal(status,200)
   assert.equal(snapshot.checked,checked)
   assert.deepEqual(snapshot.shows,[{cinema:'AMB',time:'09:50',status:'Unknown',seats:null}])
+  const feed='/api/bookmyshow?listing=et00526289%2F2026-12-17&after='
+  const other={id:'et987/2026-12-18',movie:'Other',day:'2026-12-18'}
+  for(const ms of [checked-3000,checked-2000,checked-1000,checked-2000]){
+   await request('POST',{...payload,listing:other,checked:ms,collectorDetectedAt:ms},'Bearer test-key')
+  }
+  const recovery=feed.replace('et00526289%2F2026-12-17','et987%2F2026-12-18')
+  const get=async cursor=>(await request('GET',null,null,recovery+cursor))[1]
+  assert.deepEqual((await get(0)).history,[])
+  assert.deepEqual((await get(checked-3000)).history.map(x=>x.checked),[checked-2000])
+  assert.equal((await get(checked-1000)).snapshot.checked,checked-1000)
+  assert.equal((await request('GET',null,null,feed+'0'))[1].snapshot,null)
   const next={id:'et123456/2026-12-18',movie:'Second movie',day:'2026-12-18'}
   const auth='Bearer test-key'
   assert.deepEqual(await request('POST',{...payload,listing:next},auth),[200,{saved:true}])
@@ -39,7 +50,7 @@ test('shared feed keeps only the newest authorized snapshot and preserves unknow
   assert.equal(first.snapshot.shows[0].cinema,'AMB')
   assert.equal(second.snapshot.checked,checked+1)
   assert.equal(second.snapshot.shows[0].cinema,'Other cinema')
-  assert.equal(first.listings.length,2)
+  assert.equal(first.listings.length,3)
   assert.equal((await request('POST',{...payload,listing:{...next,day:'2026-12-19'}},auth))[0],400)
  } finally {
   // SQLite keeps the file open on Windows until the worker exits.

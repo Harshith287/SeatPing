@@ -8,10 +8,10 @@
  button{padding:8px 12px;margin-right:8px}
 </style>
 <h1>BookMyShow collector alerts</h1>
-<p>Keep this tab open for Chrome alerts. The first fresh snapshot sets a baseline.</p>
+<p>Keep this tab open for Chrome alerts. The first scan sets a baseline. After an interruption, SeatPing reconnects and checks up to 120 saved scans. Missed alerts describe past availability. Check the latest listing before booking.</p>
 <form>
  <label>SeatPing server <input id="server" type="url" placeholder="http://localhost:8787" required></label>
- <label>Listing ID <input id="listing" placeholder="et00526289/2026-12-17" required></label>
+ <label>Listing ID <input id="listing" placeholder="Event code/YYYY-MM-DD" required></label>
  <button id="connect">Connect</button>
  <button id="disconnect" type="button" disabled>Disconnect</button>
 </form>

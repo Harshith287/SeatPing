@@ -40,6 +40,9 @@ export function bookMyShowRoute({ key = process.env.BMS_FEED_KEY, file = process
    mkdirSync(dirname(file), { recursive: true })
    db = new DatabaseSync(file)
    db.exec(`PRAGMA busy_timeout=3000;
+    CREATE TABLE IF NOT EXISTS collector_history (
+     id TEXT, checked INTEGER, data TEXT NOT NULL, PRIMARY KEY(id,checked));
+    CREATE INDEX IF NOT EXISTS collector_age ON collector_history(checked);
     CREATE TABLE IF NOT EXISTS snapshot (id INTEGER PRIMARY KEY CHECK (id=1), checked INTEGER, data TEXT);
     CREATE TABLE IF NOT EXISTS bms_listings (id TEXT PRIMARY KEY, checked INTEGER NOT NULL, data TEXT NOT NULL);`)
    db.prepare(`INSERT OR IGNORE INTO bms_listings
@@ -63,6 +66,15 @@ export function bookMyShowRoute({ key = process.env.BMS_FEED_KEY, file = process
     const selected=new URLSearchParams(query).get('listing')
     if (selected && !listingId.test(selected)) return send(400,{error:'Invalid listing id'})
     const store=database()
+    const after=new URLSearchParams(query).get('after')
+    if(after!==null){
+     if(!selected||!/^\d{1,15}$/.test(after))return send(400,{error:'Invalid recovery cursor'})
+     const latest=store.prepare('SELECT data,checked FROM collector_history WHERE id=? ORDER BY checked DESC LIMIT 1').get(selected)
+     const history=latest && Number(after)>0 ? store.prepare(
+      'SELECT data FROM collector_history WHERE id=? AND checked>? AND checked<? ORDER BY checked'
+     ).all(selected,Number(after),latest.checked).map(row=>JSON.parse(row.data)) : []
+     return send(200,{history,snapshot:latest?JSON.parse(latest.data):null})
+    }
     const list=store.prepare(`SELECT id, json_extract(data,'$.movie') AS movie,
      json_extract(data,'$.day') AS day, checked FROM bms_listings ORDER BY checked DESC LIMIT 200`).all()
     const id=selected||list[0]?.id
@@ -109,9 +121,23 @@ export function bookMyShowRoute({ key = process.env.BMS_FEED_KEY, file = process
     }
     data.collectorDetectedAt = collectorDetectedAt
    }
-   const result = database().prepare(`INSERT INTO bms_listings VALUES (?, ?, ?)
+   const store=database()
+   let result
+   store.exec('BEGIN IMMEDIATE')
+   try {
+    result = store.prepare(`INSERT INTO bms_listings VALUES (?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET checked=excluded.checked,data=excluded.data WHERE excluded.checked > bms_listings.checked`)
     .run(metadata.id, checked, JSON.stringify(data))
+    if(result.changes && data.collectorDetectedAt){
+     store.prepare('INSERT INTO collector_history VALUES (?,?,?)').run(data.id,checked,JSON.stringify(data))
+     store.prepare('DELETE FROM collector_history WHERE checked<?').run(Date.now()-6*3600000)
+     store.prepare('DELETE FROM collector_history WHERE id=? AND checked <= (SELECT checked FROM collector_history WHERE id=? ORDER BY checked DESC LIMIT 1 OFFSET 120)').run(data.id,data.id)
+    }
+    store.exec('COMMIT')
+   } catch(error) {
+    store.exec('ROLLBACK')
+    throw error
+   }
    if (result.changes === 1) {
     for (const [client,listing] of subscribers) {
      if (!listing) client.write('data: saved\n\n')

@@ -19,9 +19,14 @@ test('collector snapshots establish a baseline and alert once on real transition
  for(const script of ['availability.js','collector-alerts.js']){
   vm.runInContext(readFileSync(new URL('../SeatPingMonitor/'+script,import.meta.url),'utf8'),context)
  }
+ const durable={}
+ context.chrome.storage.local={
+  get:async key=>({[key]:durable[key]}),
+  set:async values=>Object.assign(durable,values)
+ }
  const id='et00526289/2026-12-17'
  const show={cinema:'Cinema A',time:'17:00'}
- const publish=(shows,checked=now)=>context.receiveCollectorAlert({id,action:'collectorSnapshot',snapshot:{
+ const publish=(shows,checked=now,replay=false)=>context.receiveCollectorAlert({id,replay,action:'collectorSnapshot',snapshot:{
   id,day:'2026-12-17',movie:'Avengers: Doomsday',checked,collectorDetectedAt:checked,shows
  }},1)
  await publish([{...show,status:'Unavailable'}])
@@ -40,4 +45,15 @@ test('collector snapshots establish a baseline and alert once on real transition
  assert.equal(await context.collectorOwns(id),false)
  await publish(changes)
  assert.equal(alerts.length,2)
+ await publish([{...show,status:'Grey'}],++now)
+ const start=now
+ now+=360000
+ for(const key of Object.keys(storage))delete storage[key]
+ await publish(changes,start+60000,true)
+ await publish(changes,start+60000,true)
+ await publish(changes)
+ assert.equal(alerts.length,3)
+ assert.equal(alerts[2][1],'Missed · Availability returned')
+ assert.equal(alerts[2][6],start+60000)
+ assert.equal(await context.collectorOwns(id),true)
 })
